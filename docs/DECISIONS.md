@@ -37,3 +37,24 @@ Need (PLAN 2.1): about 600 requests/day or 1.5M tokens/day combined. Verdict: **
 
 ### Region (PENDING: needs your Neon and Vercel accounts)
 Neon region, Vercel region and one measured DB round trip: not yet chosen.
+
+## Phase 1: core domain (pure, no I/O)
+- **Where the rules live:** `src/core/*`. `checkCart` in `guardrails.ts` is the single place for cart rules. It reads prices, open status, diet and allergens from the catalog and ignores anything a caller sends except dish id and quantity.
+- **`constraints.ts` is an extra file** (not in the PLAN file list). Merging profile, saved cart constraints and the request is its own job, and `checkCart` and the P3 services both need it.
+- **`words.ts`** holds the one whole-word splitter used by allergen and diet name checks. "Eggplant" does not imply egg; "Prawns" does imply prawn.
+- **`checkCart` returns a result object**, not only `Violation[]`: `violations`, `warnings`, `effective` constraints, priced `lines`, totals, ETA, location and `second_confirm_reasons`. P3 needs all of them to build `view_cart` and `preview_order`, so they are computed once.
+- **Env flags stay out of core.** `enforceHours` and `strictProfileBudget` are options; the service layer will read `ENFORCE_HOURS` and `STRICT_PROFILE_BUDGET` and pass them in.
+- **Hours** use a fixed +5:30 offset, not `Intl`, because India has no daylight saving and the code is shorter to explain.
+- **Diet name quarantine:** a `veg` row with a meat word becomes nonveg, with an egg word becomes egg. Data has 0 hits today, so this only protects against hidden data.
+- **Allergen conflicts** produce one violation per dish listing every allergen and its source (`listed in data`, `name suggests X`, `no allergen data for this dish`).
+- **`fish` and other non-vocabulary allergens** (sesame) are checked by dish name only, and every check carries a `NO_ALLERGEN_DATA` warning. I added a `sesame` name keyword so that path is testable.
+- **`rasmalai` added to the dairy keywords** (it is a single word, so `malai` would not match it). It is already tagged dairy in the data, so it changes nothing today.
+- **`tsx` added as a dev dependency** to run `scripts/audit-data.ts` (`npm run audit:data`).
+- **Test runner note:** use `npm test`. Plain `npx vitest` failed to find the runner in this shell while `npm test` worked.
+
+### Audit review (name adds an allergen the tags miss)
+`npm run audit:data` lists exactly 2 base dishes:
+- **Bhel Puri** adds gluten (tags only peanut), 64 rows, 15 restaurants. Real: puri is made from wheat flour and the sibling "Pani Puri" is tagged gluten in the data. Keep.
+- **Fish Fry** adds fish (no tags), 93 rows, 15 restaurants. Real: a fish allergy cannot be expressed in the data. Keep.
+- **Marked false positives by me: none.** *(Akshata to confirm this review.)*
+- Dishes the keywords do not catch, noted for honesty: Rogan Josh (yoghurt in reality, no dairy tag in data).

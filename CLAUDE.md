@@ -19,6 +19,7 @@ Solo hackathon build. Deadline Sun 27 Dec 2026, 11:59 PM IST. Submit by 6 PM. Th
 9. **Git:** small commits, clear messages, never backdate, never force-push. Commit only when I ask.
 10. **Scope:** do not start a later phase or a bonus until I say so. Bonus only after P1-P7 pass live. Never cut a mandatory item to make room for a bonus.
 11. **Cut order if late:** G2, optional LLM judge, time-of-day suggestions, extra UI polish, then evals down to 25 intents. Protect basic Hinglish (P4) and browser voice (P9). `STRICT_PROFILE_BUDGET` stays false.
+12. **Hands off git, deploys and accounts.** Never run `git add`, `git commit`, `git push`, `vercel deploy`, or any command that changes my accounts or cloud settings. I do these myself. When work is ready, stop and give me the changed files, a suggested commit message, and the exact commands to run. Never open or print `.env`.
 
 ## End of every phase (walkthrough ritual)
 1. Run the phase acceptance checks and show the output.

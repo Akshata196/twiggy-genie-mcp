@@ -10,7 +10,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "probe:quota": "node --env-file=.env scripts/quota-probe.mjs",
-    "probe:db": "node --env-file=.env scripts/db-probe.mjs"
+    "probe:db": "node --env-file=.env scripts/db-probe.mjs",
+    "audit:data": "tsx scripts/audit-data.ts"
   },
   "dependencies": {
     "@ai-sdk/mcp": "^2.0.122",
@@ -26,6 +27,7 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   }
