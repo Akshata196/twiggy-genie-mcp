@@ -1,2 +1,5 @@
-# twiggy-genie-mcp
-Order food from any AI assistant over MCP. Commerce API, authenticated MCP server and Genie web agent, with allergen, diet and budget guardrails enforced in code.
+# Twiggy Genie MCP
+
+Work in progress (hackathon build). Phase 0: scaffold plus a live `/mcp` endpoint with one `ping` tool.
+
+Run locally: copy `.env.example` to `.env`, set `MCP_DEV_TOKEN`, then `npm install`, `npm test`, `npm run dev`.
