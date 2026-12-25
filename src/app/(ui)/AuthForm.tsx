@@ -1,0 +1,81 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { api, splitList } from "./api";
+
+export interface DemoLogin {
+  email: string;
+  password: string;
+}
+
+export function AuthForm({ demo, onDone }: { demo: DemoLogin; onDone: () => void }) {
+  const [signup, setSignup] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function send(path: string, body: unknown) {
+    setBusy(true);
+    setError("");
+    const res = await api(path, "POST", body);
+    setBusy(false);
+    if (res.ok) onDone();
+    else setError(res.error.message);
+  }
+
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
+    if (!signup) return send("/api/auth/login", { email: f.email, password: f.password });
+    send("/api/auth/signup", {
+      email: f.email,
+      password: f.password,
+      name: f.name,
+      diet: f.diet,
+      allergens: splitList(f.allergens),
+      city: f.city.trim() || null,
+      budget: f.budget ? Number(f.budget) : null,
+    });
+  }
+
+  return (
+    <main className="auth">
+      <h1>Twiggy Genie</h1>
+      <p className="muted">Order food by chatting. MCP endpoint: <code>/mcp</code></p>
+      <button className="primary wide" disabled={busy} onClick={() => send("/api/auth/login", demo)}>
+        Try the demo account
+      </button>
+      <p className="muted small">Vegetarian, peanut allergy, Bengaluru, budget ₹500.</p>
+
+      <form className="card" onSubmit={submit}>
+        <h2>{signup ? "Sign up" : "Log in"}</h2>
+        <label>Email<input name="email" type="email" required autoComplete="email" /></label>
+        <label>
+          Password
+          <input name="password" type="password" required minLength={signup ? 8 : undefined} autoComplete={signup ? "new-password" : "current-password"} />
+        </label>
+        {signup && (
+          <>
+            <label>Name<input name="name" maxLength={80} /></label>
+            <label>
+              Diet
+              <select name="diet" defaultValue="nonveg">
+                <option value="nonveg">Non-veg</option>
+                <option value="eggetarian">Eggetarian</option>
+                <option value="veg">Veg</option>
+                <option value="jain">Jain</option>
+              </select>
+            </label>
+            <label>Allergens (comma separated)<input name="allergens" placeholder="peanut, dairy" /></label>
+            <label>City<input name="city" maxLength={60} placeholder="Bengaluru" /></label>
+            <label>Default budget (₹)<input name="budget" type="number" min={1} step={1} /></label>
+          </>
+        )}
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="primary" disabled={busy}>{signup ? "Create account" : "Log in"}</button>
+        <button type="button" className="link" onClick={() => { setSignup(!signup); setError(""); }}>
+          {signup ? "I already have an account" : "Create an account"}
+        </button>
+      </form>
+    </main>
+  );
+}
