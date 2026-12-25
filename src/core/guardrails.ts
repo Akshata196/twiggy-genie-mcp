@@ -6,7 +6,8 @@ import { dietBlockReason } from "./diet";
 import { ERROR_CODES, makeError, type ErrorInfo } from "./errors";
 import { etaMinutes, haversineKm } from "./eta";
 import { isOpenByHours } from "./hours";
-import type { LatLng, Warning } from "./types";
+import { resolveLocation, type UserLocation } from "./location";
+import type { Warning } from "./types";
 
 export interface GuardProfile {
   diet?: string | null;
@@ -42,7 +43,7 @@ export interface CheckResult {
   fees: number;
   total: number;
   eta_minutes: number | null;
-  location: (LatLng & { source: "profile_address" | "city_centroid" }) | null;
+  location: UserLocation | null;
   second_confirm_reasons: SecondConfirmReason[];
 }
 
@@ -159,14 +160,7 @@ export function checkCart(
   if (effective.budget_raised) reasons.push("BUDGET_RAISED");
 
   // Location and ETA.
-  const addr = profile.address;
-  const location: CheckResult["location"] =
-    addr && Number.isFinite(addr.lat) && Number.isFinite(addr.lng)
-      ? { lat: addr.lat, lng: addr.lng, source: "profile_address" }
-      : (() => {
-          const c = profile.city ? catalog.centroid(profile.city) : undefined;
-          return c ? { ...c, source: "city_centroid" as const } : null;
-        })();
+  const location = resolveLocation(profile, catalog);
   const single = restaurantIds.size === 1 ? catalog.restaurant([...restaurantIds][0]) : undefined;
   let eta_minutes: number | null = null;
   if (single && location && priced.length > 0) {

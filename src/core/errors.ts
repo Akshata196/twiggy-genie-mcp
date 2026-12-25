@@ -26,6 +26,46 @@ export const ERROR_CODES = {
     what_to_do:
       "Do NOT raise the budget yourself. Tell the user the total and the budget, and ask whether they want to remove items or raise the budget. Only if the user gives you a new budget, pass it as `budget` to add_to_cart or preview_order.",
   },
+  // Added in Phase 2 for the REST and service layer.
+  INVALID_INPUT: {
+    what_to_do: "Fix the input named in the message and try again. Do not guess values the user did not give.",
+  },
+  UNAUTHORIZED: {
+    what_to_do: "Send a valid bearer token: log in, or get a test token from POST /api/eval/token.",
+  },
+  INVALID_CREDENTIALS: {
+    what_to_do: "Check the email and password and try again.",
+  },
+  EMAIL_TAKEN: {
+    what_to_do: "Log in with that email instead, or sign up with a different email.",
+  },
+  RATE_LIMITED: {
+    what_to_do: "Wait for the number of seconds in Retry-After and try again. Do not retry in a tight loop.",
+  },
+  RESTAURANT_NOT_FOUND: {
+    what_to_do: "Use a restaurant id from search_restaurants (for example R001).",
+  },
+  EMPTY_CART: {
+    what_to_do: "The cart is empty. Ask the user what they want, search, then call add_to_cart before preview_order.",
+  },
+  CONFIRMATION_UNKNOWN: {
+    what_to_do: "There is no such confirmation id for this user. Call preview_order to get a new one and show it to the user.",
+  },
+  CONFIRMATION_EXPIRED: {
+    what_to_do: "The preview expired (10 minutes). Call preview_order again, show it to the user and ask for a fresh yes.",
+  },
+  CONFIRMATION_CART_CHANGED: {
+    what_to_do: "The cart, the constraints or a newer preview replaced this id. Call preview_order again, show it to the user and ask for a fresh yes.",
+  },
+  SECOND_CONFIRMATION_REQUIRED: {
+    what_to_do: "Show the user the exact total and the reasons, ask them to confirm again, then call place_order again with the same confirmation_id and confirm_total equal to that total.",
+  },
+  ORDER_NOT_FOUND: {
+    what_to_do: "Use an order id returned by place_order, or leave order_id out to use the latest order.",
+  },
+  CANNOT_CANCEL_NOW: {
+    what_to_do: "Orders can be cancelled only while PLACED or ACCEPTED. Tell the user it is too late and show the current status with track_order.",
+  },
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;
