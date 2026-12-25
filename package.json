@@ -11,7 +11,10 @@
     "typecheck": "tsc --noEmit",
     "probe:quota": "node --env-file=.env scripts/quota-probe.mjs",
     "probe:db": "node --env-file=.env scripts/db-probe.mjs",
-    "audit:data": "tsx scripts/audit-data.ts"
+    "audit:data": "tsx scripts/audit-data.ts",
+    "db:migrate": "tsx --env-file=.env scripts/migrate.ts",
+    "seed:demo": "tsx --env-file=.env scripts/seed-demo.ts",
+    "check:flow": "tsx scripts/flow-check.ts"
   },
   "dependencies": {
     "@ai-sdk/mcp": "^2.0.122",
@@ -21,12 +24,14 @@
     "next": "^16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "ws": "^8.23.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
