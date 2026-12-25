@@ -1,5 +1,5 @@
-import { timingSafeEqual } from "node:crypto";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { authenticate } from "../services/auth";
 import { createMcpServer } from "./server";
 import { corsHeaders, isOriginAllowed } from "./origin";
 
@@ -16,19 +16,15 @@ function json(status: number, body: object, headers: Record<string, string> = {}
   });
 }
 
-// Phase 0 only: one dev token from the environment. Phase 2 replaces this
-// with the hashed token table behind src/services.
-function bearerIsValid(req: Request): boolean {
-  const expected = process.env.MCP_DEV_TOKEN;
-  const header = req.headers.get("authorization") ?? "";
-  const match = /^Bearer (.+)$/i.exec(header);
-  if (!expected || !match) return false;
-  const a = Buffer.from(match[1]);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
+/** Turns a bearer token into a user, or null. The real one reads the token table. */
+export type Authenticator = (token: string) => Promise<{ userId: string } | null>;
+
+function bearerToken(req: Request): string | null {
+  const match = /^Bearer (.+)$/i.exec(req.headers.get("authorization") ?? "");
+  return match ? match[1].trim() : null;
 }
 
-export async function handleMcpRequest(req: Request): Promise<Response> {
+export async function handleMcpRequest(req: Request, authenticateToken: Authenticator = authenticate): Promise<Response> {
   const origin = req.headers.get("origin");
   const appOrigin = new URL(req.url).origin;
   if (!isOriginAllowed(origin, appOrigin)) {
@@ -38,7 +34,9 @@ export async function handleMcpRequest(req: Request): Promise<Response> {
 
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
 
-  if (!bearerIsValid(req)) {
+  const token = bearerToken(req);
+  const user = token ? await authenticateToken(token) : null;
+  if (!user) {
     return json(401, { error: "Missing or invalid bearer token" }, { ...cors, "www-authenticate": 'Bearer realm="twiggy"' });
   }
 
