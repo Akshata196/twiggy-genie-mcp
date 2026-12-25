@@ -58,3 +58,46 @@ Neon region, Vercel region and one measured DB round trip: not yet chosen.
 - **Fish Fry** adds fish (no tags), 93 rows, 15 restaurants. Real: a fish allergy cannot be expressed in the data. Keep.
 - **Marked false positives by me: none.** *(Akshata to confirm this review.)*
 - Dishes the keywords do not catch, noted for honesty: Rogan Josh (yoghurt in reality, no dairy tag in data).
+
+## Phase 2: database, auth, commerce services, simulator, REST
+**Status: `npm test` 470/470 and the local flow (22/22 checks) pass against the Neon TEST branch. Not yet verified: the real database and the live URL (you run `db:migrate`, deploy, `check:flow`).**
+
+### How to create the Neon test branch (you do this; I never touch your account)
+Menu names are from my memory of the Neon console and may differ slightly. I could not check them.
+1. Open https://console.neon.tech and open your Twiggy project.
+2. Left sidebar: **Branches**, then **Create branch** (top right).
+3. Name it `test`. Parent branch: `main` (or whatever your production branch is called). Leave "Current data" selected. Create it.
+4. Open the new `test` branch, click **Connect**. In the dialog choose branch `test`, the same database (usually `neondb`) and role, then copy the connection string.
+5. Put it in `.env` on its own line, **different from DATABASE_URL**: `TEST_DATABASE_URL=postgresql://...` (paste it into the file, not into chat).
+6. Check: the host in TEST_DATABASE_URL starts with a different `ep-...` name than DATABASE_URL.
+7. CLI alternative if you use `neonctl`: `neonctl branches create --name test` and `neonctl connection-string test`. Check the flags with `neonctl --help`.
+
+The test guard (`tests/db/guard.ts`, tested in `tests/db/guard.test.ts`) refuses to run any database test if `TEST_DATABASE_URL` is missing or points at the same database as `DATABASE_URL` (same host and database name, even if the URL is written differently, for example with `-pooler`). A DB test that forgets to call the guard has no `DATABASE_URL` at all, so it fails instead of touching production. Tests use fresh random users and never truncate tables, so test files can run in parallel on one branch.
+
+### Choices
+- **Tables use `text` plus `check` constraints, not Postgres enums.** The schema file can be run any number of times (`create table if not exists`), and an advisory lock stops two processes creating tables at the same moment (parallel tests, parallel deploys).
+- **`src/services/*` return `{ok:true, ...}` or `{ok:false, error}`** with the same error envelope (`code`, `message`, `what_to_do`, `details`) that P3 will give to MCP. REST turns the code into an HTTP status in one table (`src/app/api/_lib/http.ts`).
+- **Thirteen error codes added to `core/errors.ts`** (INVALID_INPUT, UNAUTHORIZED, INVALID_CREDENTIALS, EMAIL_TAKEN, RATE_LIMITED, RESTAURANT_NOT_FOUND, EMPTY_CART, CONFIRMATION_UNKNOWN/EXPIRED/CART_CHANGED, SECOND_CONFIRMATION_REQUIRED, ORDER_NOT_FOUND, CANNOT_CANCEL_NOW). The existing test already checks every code has a `what_to_do`.
+- **`core/location.ts` is new.** The location rule (profile address, else city centroid) was inside `checkCart`; search needed the same rule, so I moved it into one function and `checkCart` now calls it. The 301 Phase 1 tests still pass.
+- **Search is a pure function** (`services/search.ts`, profile passed in) so its dish-level tests need no database. `services/browse.ts` loads the profile and calls it. Dish and allergen safety uses the same `allergenConflicts` and `dietBlockReason` that `checkCart` uses, and request filters go through `mergeConstraints`.
+- **Preview and place are built in Phase 2, not Phase 3.** The Phase 2 acceptance flow is "... cart, preview, place, track", so `services/orders.ts` already holds the full confirmation logic (single use, bound to user and cart hash, 10 minutes, second confirmation, idempotent replay). Phase 3 adds the 8 MCP tools on top and the exhaustive MCP-only tests. I wrote service-level tests for the core cases now so the logic is not untested in the meantime.
+- **Place order locks the cart row first, then the confirmation row,** in the same order as preview, so they cannot deadlock. Ten parallel calls queue on the cart lock; the first places the order and the rest find the id CONSUMED and return it with `idempotent_replay:true`.
+- **Confirmation errors:** unknown, someone else's and missing ids all give the identical `CONFIRMATION_UNKNOWN` message (no id leak). A SUPERSEDED id and a hash mismatch both give `CONFIRMATION_CART_CHANGED`. A used id returns the existing order instead of an error, so `ALREADY_USED` and `WRONG_USER` from the plan are not separate codes.
+- **Second-confirmation reasons at place time** are the union of the ones stored at preview and the ones recomputed now, so a profile budget lowered after preview still triggers it. The first `place_order` for such an id only records `second_confirm_prompted_at` and prompts, even if it already carries the right `confirm_total`.
+- **Status never goes backwards.** `statusNow` takes the later of the clock-derived stage and the stored one, so a read with an earlier clock cannot undo a stage. Each read inserts every stage reached into `order_events` with `ON CONFLICT DO NOTHING`, timestamped at `placed_at + offset`, so history is complete even after a long gap.
+- **`/mcp` now authenticates with the token table.** The Phase 0 `MCP_DEV_TOKEN` path is gone (no shared secret to leak). `handleMcpRequest(req, authenticator)` takes the authenticator as an argument so the Phase 0 tests stay database-free; the Next route wraps the handler so Next's second argument is never mistaken for it. A login or eval token is a valid MCP bearer token.
+- **`/api/dbprobe` is deleted** (the Phase 0 "must be deleted" item). The deployed copy goes away at the next deploy. `scripts/db-probe.mjs` stays.
+- **Rate limits (Postgres counters, keys hold a hash of the IP, not the IP):** login 10 per 15 min per IP, signup 20 per hour per IP, eval token 120 per hour per IP (`EVAL_TOKEN_LIMIT_PER_IP_HOUR` can lower it, the tests use that) and 3,000 per day overall. Body cap 4 KB on every JSON route (413 above it). Vercel's `x-forwarded-for` is trusted for the IP.
+- **Password hashing** is Node `scrypt` with its default cost (N=16384), 16-byte random salt, 64-byte key, `timingSafeEqual`. An unknown email still runs one scrypt against a dummy hash so timing does not reveal which emails exist.
+- **Eval users** have no password hash, so they cannot log in. Users older than 48 h and old rate-limit rows are deleted when a new eval token is made (no cron on Hobby).
+- **Demo user:** `npm run seed:demo`, password `twiggy-demo-2026` is public on purpose. Logging in as the demo user deletes its orders, confirmations and carts older than 24 h.
+- **Not built (later phases):** MCP tools (P3), `conversations.ts` service (P4, the tables exist), `isClearYes` (P4), SSE tracking (P7).
+
+- **`ws` added as a dependency** (plus `@types/ws`). Neon's `Pool` (needed for transactions) fails in Node with the built-in WebSocket, so `src/db/client.ts` sets `neonConfig.webSocketConstructor = ws`. See EVAL_FAILURES.
+- **Local DNS problem on this machine:** the default resolver refuses `*.neon.tech` endpoint names (even your production host), while Google DNS resolves them. For my runs I used a throwaway preload in the scratchpad, not in the repo. If `npm test` fails for you with `ENOTFOUND ep-...neon.tech`, change your DNS (for example 8.8.8.8 or 1.1.1.1) or switch network. Vercel is not affected.
+- **When a cart has several violations, the first one is returned** (allergen before closed-restaurant) and the rest are listed in `details.other_violations`.
+
+### Known limits to remember
+- `add_to_cart` aliases (`item_id`, `qty`, PLAN A7) are not accepted yet; they belong to the MCP tool schema in P3.
+- Hours are advisory (`ENFORCE_HOURS` false), so search shows `open_now_by_hours` and `can_order` follows `is_open`.
+- `saveCart` deletes and re-inserts all cart lines on each change (at most 50 lines); simple, and the cart row lock makes it safe.
