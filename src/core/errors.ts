@@ -66,6 +66,10 @@ export const ERROR_CODES = {
   CANNOT_CANCEL_NOW: {
     what_to_do: "Orders can be cancelled only while PLACED or ACCEPTED. Tell the user it is too late and show the current status with track_order.",
   },
+  // Added in Phase 3: an unexpected server failure. The message never carries internal details.
+  INTERNAL_ERROR: {
+    what_to_do: "This is a problem on our side. Wait a few seconds and try once more. If it fails again, tell the user the service has a problem and do not keep retrying.",
+  },
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

@@ -26,3 +26,16 @@ No agent evals yet. Real failures found by running the Phase 2 tests against the
 - *REST closed restaurant:* the first R013 dish also contains peanut, so `ALLERGEN_CONFLICT` was reported before `RESTAURANT_CLOSED`. The test and `check:flow` now use an R013 dish that is safe for the user.
 - *Planted confirmation id:* a fixed id collided with the row left by the previous run (`duplicate key`). The id now includes the user id.
 - Before / after: 3 failed of 470, then 1 failed of 470, then 470 of 470 twice in a row.
+
+## Phase 3
+No agent evals yet. Real failures found while running the MCP tests (all were in my tests, not the product):
+- **Shellfish sweep, 0 dishes:** I picked Bengaluru for every allergen, but Bengaluru has no shellfish dishes (PLAN 1.2 #13 says Prawn Curry is missing there). The test now uses the first city that has dishes with that allergen. Before: 1 failed; after: passes.
+- **Track history order:** I backdated `placed_at` but not the stored `PLACED` event, so the event timestamps were out of order and the history list was shuffled. The helper now moves both, as real elapsed time would.
+- **Timeout:** the intent-5 test makes about 12 calls in a row to Neon and took over 30 s on this link. Per-test timeout raised to 120 s. No logic change.
+- **Environment (not code):** `ENOTFOUND` on the Neon host and "Connection terminated unexpectedly" in the first runs, 105 of 470 database tests failing at baseline. Fixed by resolving `*.neon.tech` through Google DNS in a scratchpad preload. Before: 365 passed / 105 failed (baseline); after: see the hand-off.
+
+### Credential in test output (code bug, fixed)
+- **Symptom:** a failing database run printed `Serialized Error: { client: { ... password: '...' } }`.
+- **Cause:** no `error` listener on the pg pool, so a dropped connection was thrown uncaught with the client object attached.
+- **Fix:** listeners plus `scrubError`/`redactSecrets` (DECISIONS, Phase 3). Reproduced first with a fake password: the pool event threw uncaught; after the fix it logs one redacted line and does not throw.
+- **Before / after:** reproduction "pool error threw uncaught" then 6 new redaction tests passing. One test assumption relaxed: I had asserted the refused-connection rejection is an `Error`; the driver gives an ErrorEvent-like object, so the test now only checks it is not null and carries no password (the security assertion is unchanged).

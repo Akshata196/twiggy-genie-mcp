@@ -41,17 +41,19 @@ describe("/mcp", () => {
     expect(res.status).toBe(401);
   });
 
-  it("tools/list returns the ping tool", async () => {
+  it("tools/list returns exactly the 8 contract tools and no ping", async () => {
     const res = await call(rpc("tools/list", {}, auth));
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.result.tools.map((t: { name: string }) => t.name)).toEqual(["ping"]);
+    expect(body.result.tools.map((t: { name: string }) => t.name).sort()).toEqual(
+      ["add_to_cart", "cancel_order", "get_menu", "place_order", "preview_order", "search_restaurants", "track_order", "view_cart"],
+    );
   });
 
-  it("ping tool answers pong", async () => {
-    const res = await call(rpc("tools/call", { name: "ping", arguments: {} }, auth));
-    const body = await res.json();
-    expect(body.result.content[0].text).toContain("pong");
+  it("a GET gets 405: stateless mode has no server-initiated stream, so clients must not wait on one", async () => {
+    const res = await call(new Request(`${APP}/mcp`, { method: "GET", headers: { accept: "text/event-stream", ...auth } }));
+    expect(res.status).toBe(405);
+    expect(res.headers.get("allow")).toMatch(/POST/);
   });
 
   it("initialize result contains instructions", async () => {

@@ -40,11 +40,17 @@ export async function handleMcpRequest(req: Request, authenticateToken: Authenti
     return json(401, { error: "Missing or invalid bearer token" }, { ...cors, "www-authenticate": 'Bearer realm="twiggy"' });
   }
 
+  // Stateless mode never sends the client anything on its own, so there is no stream to open
+  // and no session to close. 405 tells clients to carry on without one (the MCP spec allows it).
+  if (req.method !== "POST") {
+    return json(405, { error: "Use POST" }, { ...cors, allow: "POST, OPTIONS" });
+  }
+
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined, // stateless
     enableJsonResponse: true, // plain JSON replies, no SSE needed
   });
-  const server = createMcpServer();
+  const server = createMcpServer(user.userId);
   await server.connect(transport);
   const res = await transport.handleRequest(req);
   return withHeaders(res, cors);
