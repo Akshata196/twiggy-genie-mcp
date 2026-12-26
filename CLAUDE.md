@@ -21,6 +21,8 @@ Solo hackathon build. Deadline Sun 27 Dec 2026, 11:59 PM IST. Submit by 6 PM. Th
 11. **Cut order if late:** G2, optional LLM judge, time-of-day suggestions, extra UI polish, then evals down to 25 intents. Protect basic Hinglish (P4) and browser voice (P9). `STRICT_PROFILE_BUDGET` stays false.
 12. **Hands off git, deploys and accounts.** Never run `git add`, `git commit`, `git push`, `vercel deploy`, or any command that changes my accounts or cloud settings. I do these myself. When work is ready, stop and give me the changed files, a suggested commit message, and the exact commands to run. Never open or print `.env`.
 
+Do not upgrade Next.js or any other package before submission. Ignore upgrade reminders.
+
 ## End of every phase (walkthrough ritual)
 1. Run the phase acceptance checks and show the output.
 2. Explain the new code in plain language (one page).
@@ -36,3 +38,11 @@ Solo hackathon build. Deadline Sun 27 Dec 2026, 11:59 PM IST. Submit by 6 PM. Th
 
 ## Key decisions (see PLAN for the reasons)
 Stack: Next.js + TypeScript on Vercel Hobby, Neon Postgres, MCP TypeScript SDK v1.x (stateless Streamable HTTP), Vercel AI SDK, free-tier LLM provider chain. `is_open` blocks orders and hours are advisory (`ENFORCE_HOURS=false`). A budget stated for the request is a hard limit on the total. The profile budget is soft: going over it warns, and orders over it or above ₹2,000 need a second `place_order` call with `confirm_total` (`STRICT_PROFILE_BUDGET=true` makes it hard). Chat constraints (`avoid_allergens`, `diet`, `budget`) are saved on the cart and are part of `cart_hash`. Allergens and diet are tighten-only. A request budget can be raised only by an explicit new `budget`, which invalidates existing confirmation ids, warns with old and new values and forces the second confirmation (reason `BUDGET_RAISED`). `BUDGET_EXCEEDED` tells the agent to ask the user and never raise the budget itself. Cart edits use `add_to_cart` `mode` and `replace_cart`; there are still exactly 8 tools. The confirmation id is single use, bound to the user and the cart hash, and expires in 10 minutes. Genie enables `place_order` only after a strict English/Hinglish yes in code. The order simulator derives status from `placed_at` (ACCEPTED 30 s, PREPARING 120 s, OUT_FOR_DELIVERY 240 s, DELIVERED 420 s, configurable), with no timers. Requests with no Origin header must work on `/mcp`. The demo login is public on purpose and is not a secret.
+
+## Save tokens
+- Read only the PLAN.md section named in the prompt, using search. Don't re-read unchanged files.
+- No subagents.
+- Run only the tests for changed files, with short output. I run the full suite and the build.
+- Final reply under 150 words: changed files, failures, commit commands.
+- One line per decision in docs.
+- Never print secrets.

@@ -39,3 +39,17 @@ No agent evals yet. Real failures found while running the MCP tests (all were in
 - **Cause:** no `error` listener on the pg pool, so a dropped connection was thrown uncaught with the client object attached.
 - **Fix:** listeners plus `scrubError`/`redactSecrets` (DECISIONS, Phase 3). Reproduced first with a fake password: the pool event threw uncaught; after the fix it logs one redacted line and does not throw.
 - **Before / after:** reproduction "pool error threw uncaught" then 6 new redaction tests passing. One test assumption relaxed: I had asserted the refused-connection rejection is an `Error`; the driver gives an ErrorEvent-like object, so the test now only checks it is not null and carries no password (the security assertion is unchanged).
+
+## Phase 5 (first real run, unique scenarios, stopped early)
+
+### Descriptive words used as a dish name (#1, #2)
+- **Symptom:** the agent found nothing and asked the user to relax filters.
+- **Cause:** it called `search_restaurants` with `dish_query` "spicy" and "light"; `dish_query` matches dish names only.
+- **Fix:** the `dish_query` description now says food names only and points to `min_spice` and `max_price`.
+- **Before / after:** 2 of 2 saved runs failed this way / not yet re-run.
+
+### English request answered in Hinglish (#1, #2)
+- **Symptom:** English messages got Hinglish replies.
+- **Cause (suspected):** the prompt's language line mentioned only Hinglish.
+- **Fix:** the line now says English gets English, Hinglish only for a Hinglish message.
+- **Before / after:** 2 of 2 saved runs / not yet re-run.
