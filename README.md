@@ -4,6 +4,11 @@ A food-ordering MCP server with "Genie", a chat agent that uses it. Solo hackath
 
 Next.js + TypeScript, Neon Postgres, MCP TypeScript SDK v1.x (stateless Streamable HTTP), Vercel AI SDK with Groq and Gemini models. Design: [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## Live
+
+- App: https://twiggy-genie-mcp-five.vercel.app
+- MCP endpoint: https://twiggy-genie-mcp-five.vercel.app/mcp
+
 ## Setup
 
 ```bash
@@ -27,7 +32,7 @@ Public on purpose: a throwaway account (veg, peanut allergy, Bengaluru, budget �
 Get a token for a fresh test user (valid 48 hours, rate limited):
 
 ```bash
-curl -X POST http://localhost:3000/api/eval/token \
+curl -X POST https://twiggy-genie-mcp-five.vercel.app/api/eval/token \
   -H "content-type: application/json" \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 # {"token":"..."}
@@ -63,7 +68,7 @@ Tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_or
 | Basic Hinglish | ⚠️ | Prompt and templated replies; not measured |
 | Intent evals | ⚠️ | Final run pending |
 | Adversarial suite | ⚠️ | Written; no recorded live run |
-| Live deployment | ⚠️ | Not verified in these docs |
+| Live deployment | ⚠️ | Health check returns 200 and `/mcp` without a token returns 401; the ordering flow on the live app has no recorded check |
 | Pushed order status (SSE) | ❌ | The cart panel polls instead |
 | "Your usual" preference memory | ❌ | |
 | Voice input, time-of-day suggestions, group orders | ❌ | |
@@ -83,7 +88,6 @@ The 40 sample intents contain 13 unique scenarios. Failures seen so far, with fi
 - Opening hours are advisory by default (`ENFORCE_HOURS=false`); `is_open` blocks orders.
 - Order status is a demo clock: delivered after 7 minutes by default.
 - The dataset has no tag for some allergens (such as sesame or fish); these are checked by dish name only, with a warning.
-- There is no separate threat model document.
 
 ## AI usage
 

@@ -62,9 +62,14 @@ The server cannot know whether an external MCP client really asked its user befo
 
 Genie calls its own `/mcp` with the user's token. The model never gets `place_order`: code calls it when the reply to a shown preview is a strict English or Hinglish yes. If the model changes the cart and does not preview, code previews. Models are tried in order with per-model cooldowns, held in memory per server instance.
 
-## Auth and abuse limits
+## Security
 
-Passwords use salted scrypt. Tokens are random and stored hashed. `/mcp` allows requests with no `Origin`; other origins must be this app, localhost or listed. Login, signup, token creation and chat are rate limited in Postgres.
+- **Auth:** passwords use salted scrypt. Bearer tokens are random and stored only as SHA-256 hashes.
+- **Isolation:** the user comes from the token, never from tool input.
+- **Origin:** `/mcp` allows requests with no `Origin`; other origins must be this app, localhost or listed.
+- **Untrusted data and orders:** see "Ordering and guardrails" above.
+- **Abuse limits:** login, signup, token creation and chat are rate limited in Postgres.
+- **Errors and logs:** unexpected tool errors return a fixed message; database errors are redacted before logging.
 
 ## Trade-offs
 
