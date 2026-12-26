@@ -17,7 +17,7 @@ const allergenList = z.array(text).max(20);
 const avoidAllergens = allergenList.nullish().describe("Allergens the user mentioned in chat, e.g. ['peanut']. Adds to the profile, never removes.");
 const dietField = text.nullish().describe("Diet the user mentioned in chat: veg, eggetarian, jain or nonveg. Can only be stricter than the profile.");
 const dishFilters = {
-  dish_query: text.nullish().describe("Words that must appear in the dish name, e.g. 'paneer biryani'."),
+  dish_query: text.nullish().describe("A food name that must appear in the dish name, e.g. 'paneer biryani'. Never put descriptive words here (spicy, light, lunch, cheap): use min_spice and max_price, or leave it out."),
   veg_only: z.boolean().nullish().describe("Only vegetarian dishes."),
   min_spice: z.number().nullish().describe("Minimum spice level, 0 to 5."),
   max_spice: z.number().nullish().describe("Maximum spice level, 0 to 5."),
