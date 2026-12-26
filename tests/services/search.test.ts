@@ -30,6 +30,46 @@ describe("words that are not food in dish_query", () => {
   });
 });
 
+describe("search_restaurants: cuisines, missing dishes and missing restaurants", () => {
+  const search = (filters: object, profile = veg) => searchRestaurants(profile, { ...filters, limit: 20 }, { now: NOW });
+  const ids = (filters: object) => search(filters).restaurants.map((r) => r.id);
+
+  it("reads a cuisine typed as a dish name", () => {
+    expect(ids({ dish_query: "dessert", max_price: 150 })).toEqual(ids({ cuisine: "Desserts", max_price: 150 }));
+    expect(ids({ dish_query: "dessert", max_price: 150 }).length).toBeGreaterThan(0);
+    expect(ids({ dish_query: "chinese food" })).toEqual(ids({ cuisine: "Chinese" }));
+    expect(ids({ cuisine: "dessert" })).toEqual(ids({ cuisine: "Desserts" }));
+  });
+  it("treats the singular and plural of every cuisine alike", () => {
+    const nameWords = new Set((dishesRaw as any[]).flatMap((d) => d.name.toLowerCase().match(/[a-z]+/g)));
+    const cities = [...new Set((restaurantsRaw as any[]).map((r) => r.city as string))];
+    const found = (city: string, filters: object) => search(filters, { diet: "nonveg", allergens: [], city }).restaurants.map((r) => r.id);
+    for (const cuisine of new Set((restaurantsRaw as any[]).map((r) => r.cuisine as string))) {
+      const singular = cuisine.toLowerCase().replace(/s$/, "");
+      let total = 0; // no city has every cuisine, so compare in all of them
+      for (const city of cities) {
+        const expected = found(city, nameWords.has(singular) ? { dish_query: singular } : { cuisine });
+        total += expected.length;
+        for (const word of [singular, `${singular}s`]) expect(found(city, { dish_query: word }), `${word} in ${city}`).toEqual(expected);
+      }
+      expect(total, cuisine).toBeGreaterThan(0);
+    }
+  });
+  it("keeps a word that dish names use as a dish name", () => {
+    for (const r of search({ dish_query: "biryani" }).restaurants) {
+      for (const d of r.matching_dishes) expect(d.name.toLowerCase()).toContain("biryani");
+    }
+  });
+  it("lists other safe dishes when a named dish is not available", () => {
+    const res = search({ dish_query: "thali" }, { diet: "jain", allergens: [], city: "Mumbai" });
+    expect(res.restaurants).toEqual([]);
+    expect(res.hints.join(" ")).toMatch(/These other dishes do: D\d{4}/);
+  });
+  it("says plainly that a restaurant does not exist in the city", () => {
+    expect(search({ query: "Spice House 7" }).hints.join(" ")).toContain('There is no restaurant matching "Spice House 7" in Bengaluru');
+  });
+});
+
 describe("search_restaurants: dish-level filters", () => {
   it("returns a restaurant only if ONE dish satisfies price and spice together", () => {
     const res = searchRestaurants(veg, { max_price: 300, min_spice: 4, limit: 20 }, { now: NOW });

@@ -62,15 +62,35 @@ function effectiveFor(profile: SearchProfile, f: DishFilters): EffectiveConstrai
 }
 
 /** Words people and models put in dish_query that name no food. A test checks that no dish name uses one. */
-export const NOT_FOOD_WORDS = ["breakfast", "lunch", "dinner", "meal", "food", "dish", "snack", "light", "spicy", "cheap", "tasty", "healthy", "something"];
+export const NOT_FOOD_WORDS = ["breakfast", "lunch", "dinner", "meal", "food", "dish", "snack", "light", "spicy", "cheap", "tasty", "something"];
 const foodWords = (query: unknown) =>
-  typeof query === "string" ? query.split(/\s+/).filter((w) => !NOT_FOOD_WORDS.includes(w.toLowerCase())).join(" ") : "";
+  typeof query === "string" ? query.split(/\s+/).filter((w) => w && !NOT_FOOD_WORDS.includes(w.toLowerCase())).join(" ") : "";
 
 /** Every word of the query must be a whole word of the dish name ("pan" does not match "paneer"). */
 function nameMatches(dishName: string, query: string): boolean {
   const words = new Set((dishName.toLowerCase().match(/[a-z]+/g) ?? []).flatMap((w) => [w, w.replace(/(es|s)$/, "")]));
   const wanted = query.toLowerCase().match(/[a-z]+/g) ?? [];
   return wanted.length > 0 && wanted.every((w) => words.has(w) || words.has(w.replace(/(es|s)$/, "")));
+}
+
+/** "Dessert" and "Desserts" are the same cuisine. */
+const cuisineKey = (s: string) => s.trim().toLowerCase().replace(/s$/, "");
+
+/**
+ * A cuisine typed as a food ("dessert", "chinese noodles") becomes a cuisine filter. A word that is
+ * also in dish names ("biryani") stays a dish name.
+ */
+function splitCuisine(dishQuery: unknown, catalog: Catalog): { food: string; cuisine: string } {
+  let rest = typeof dishQuery === "string" ? dishQuery.toLowerCase() : "";
+  let cuisine = "";
+  for (const name of new Set(catalog.restaurants.map((r) => r.cuisine))) {
+    const pattern = new RegExp(`\\b${cuisineKey(name)}s?\\b`);
+    if (!pattern.test(rest)) continue;
+    if (catalog.dishes.some((d) => nameMatches(d.name, name))) continue;
+    rest = rest.replace(pattern, " ");
+    cuisine = name;
+  }
+  return { food: foodWords(rest), cuisine };
 }
 
 function dishEta(dish: Dish, restaurant: Restaurant, loc: UserLocation | null): number | null {
@@ -107,44 +127,58 @@ export function searchRestaurants(profile: SearchProfile, filters: SearchFilters
   const minRating = num(filters.min_rating);
   const limit = Math.min(20, Math.max(1, Math.floor(num(filters.limit) ?? 10)));
   const openOnly = filters.open_only !== false;
-  const cuisine = typeof filters.cuisine === "string" ? filters.cuisine.trim().toLowerCase() : "";
+  const split = splitCuisine(filters.dish_query, catalog);
+  const askedCuisine = typeof filters.cuisine === "string" && filters.cuisine.trim() ? filters.cuisine : split.cuisine;
+  const cuisine = cuisineKey(askedCuisine);
   const text = typeof filters.query === "string" ? filters.query.trim().toLowerCase() : "";
-  const dishQuery = foodWords(filters.dish_query);
+  const dishQuery = split.food;
 
-  const results: ReturnType<typeof describeRestaurant>[] = [];
   const candidates = catalog.restaurants
     .filter((r) => r.city === profileCity)
     .filter((r) => !openOnly || canOrder(r, now, opts.enforceHours))
-    .filter((r) => !cuisine || r.cuisine.toLowerCase() === cuisine)
+    .filter((r) => !cuisine || cuisineKey(r.cuisine) === cuisine)
     .filter((r) => minRating === undefined || r.rating >= minRating)
     .filter((r) => !text || `${r.name} ${r.cuisine} ${r.description}`.toLowerCase().includes(text))
     .sort((a, b) => b.rating - a.rating || a.id.localeCompare(b.id));
 
-  for (const r of candidates) {
-    // ONE dish has to satisfy every filter and the user's constraints together.
-    const matching = catalog.dishesOf(r.id).filter((d) => {
-      if (allergenConflicts(d, eff.allergens).length > 0) return false;
-      if (dietBlockReason(d, eff.diet)) return false;
-      if (maxPrice !== undefined && d.price > maxPrice) return false;
-      if (minSpice !== undefined && d.spice_level < minSpice) return false;
-      if (maxSpice !== undefined && d.spice_level > maxSpice) return false;
-      if (dishQuery && !nameMatches(d.name, dishQuery)) return false;
-      if (maxEta !== undefined) {
-        const eta = dishEta(d, r, loc);
-        if (eta === null || eta > maxEta) return false;
-      }
-      return true;
-    });
-    if (matching.length === 0) continue;
-    results.push(describeRestaurant(r, matching, loc, now, opts.enforceHours));
-    if (results.length >= limit) break;
-  }
+  const find = (food: string) => {
+    const found: ReturnType<typeof describeRestaurant>[] = [];
+    for (const r of candidates) {
+      // ONE dish has to satisfy every filter and the user's constraints together.
+      const matching = catalog.dishesOf(r.id).filter((d) => {
+        if (allergenConflicts(d, eff.allergens).length > 0) return false;
+        if (dietBlockReason(d, eff.diet)) return false;
+        if (maxPrice !== undefined && d.price > maxPrice) return false;
+        if (minSpice !== undefined && d.spice_level < minSpice) return false;
+        if (maxSpice !== undefined && d.spice_level > maxSpice) return false;
+        if (food && !nameMatches(d.name, food)) return false;
+        if (maxEta !== undefined) {
+          const eta = dishEta(d, r, loc);
+          if (eta === null || eta > maxEta) return false;
+        }
+        return true;
+      });
+      if (matching.length === 0) continue;
+      found.push(describeRestaurant(r, matching, loc, now, opts.enforceHours));
+      if (found.length >= limit) break;
+    }
+    return found;
+  };
 
+  const results = find(dishQuery);
   if (results.length === 0) {
-    const open = catalog.restaurants.filter((r) => r.city === profileCity && r.is_open);
+    const inCity = catalog.restaurants.filter((r) => r.city === profileCity);
+    const open = inCity.filter((r) => r.is_open);
     const cuisines = [...new Set(open.map((r) => r.cuisine))].sort();
-    if (cuisine && !open.some((r) => r.cuisine.toLowerCase() === cuisine)) {
-      hints.push(`No open ${filters.cuisine} restaurants in ${profileCity}. Cuisines available there: ${cuisines.join(", ")}.`);
+    const unknownName = text && !inCity.some((r) => `${r.name} ${r.cuisine} ${r.description}`.toLowerCase().includes(text));
+    const others = dishQuery ? find("").slice(0, 3) : [];
+    if (unknownName) {
+      hints.push(`There is no restaurant matching "${filters.query}" in ${profileCity}. Tell the user plainly.`);
+    } else if (cuisine && !open.some((r) => cuisineKey(r.cuisine) === cuisine)) {
+      hints.push(`No open ${askedCuisine} restaurants in ${profileCity}. Cuisines available there: ${cuisines.join(", ")}.`);
+    } else if (others.length > 0) {
+      const list = others.map((r) => `${r.matching_dishes[0].id} ${r.matching_dishes[0].name} ₹${r.matching_dishes[0].price} at ${r.name} (${r.id})`).join("; ");
+      hints.push(`No dish named "${dishQuery}" passes every filter and the user's diet and allergens. These other dishes do: ${list}.`);
     } else {
       hints.push(`Nothing in ${profileCity} matches every filter and the user's diet and allergens. Say so honestly; relax one filter (price, spice, ETA, cuisine) only if the user agrees. Cuisines available: ${cuisines.join(", ")}.`);
     }

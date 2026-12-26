@@ -31,6 +31,8 @@ export interface TurnInput {
 
 const MAX_STEPS = 10;
 const MAX_REPLY_TOKENS = 1024; // counted against the per-minute limit, so keep it small
+// "Let me search." with no tool call after it: the model announced an action and stopped.
+const ANNOUNCES = /\b(let me|i'll|i will|i need to)\b[^.?!]*\b(search|look|check|find)/i;
 const CHANGES_GATE = ["add_to_cart", "preview_order", "place_order"];
 
 /** The JSON a tool returned: structuredContent on success, the error envelope in the text otherwise. */
@@ -66,6 +68,7 @@ export async function runGenieTurn(input: TurnInput): Promise<void> {
   const seen: string[] = [];
   let needsPreview = false; // the cart changed and nothing has previewed it since
   let preview: any = null;
+  let toolCalls = 0;
   const hinglish = isHinglish(message);
 
   const say = (line: string) => {
@@ -82,6 +85,7 @@ export async function runGenieTurn(input: TurnInput): Promise<void> {
 
     /** One MCP tool call, from the model or from code: traced, and fed to the gate. */
     const run = async (name: string, callArgs: any, options: any = { toolCallId: `code-${name}`, messages: [] }) => {
+      toolCalls++;
       emit({ type: "tool_call", name, args: callArgs });
       const result: any = await all[name].execute!(callArgs, options);
       const ok = !result?.isError;
@@ -120,25 +124,39 @@ export async function runGenieTurn(input: TurnInput): Promise<void> {
         } as ToolSet[string];
       }
 
-      const result = streamText({
-        model: input.model,
-        instructions: systemPrompt({ seen: history.seen }),
-        messages: [...history.messages, { role: "user" as const, content: message }],
-        tools,
-        prepareStep: ({ messages }) => ({ messages: fitMessages(messages) }),
-        maxOutputTokens: MAX_REPLY_TOKENS,
-        stopWhen: isStepCount(MAX_STEPS),
-        maxRetries: 0, // the model chain handles retries
-        abortSignal: input.signal,
-        onError: () => {}, // handled below; the default would print the whole request
-      });
-      for await (const part of result.stream) {
-        if (part.type === "text-delta") {
-          text += part.text;
-          emit({ type: "text", delta: part.text });
-        } else if (part.type === "error" || part.type === "abort") {
-          failed = true;
+      const messages = [...history.messages, { role: "user" as const, content: message }];
+      const reply = async (prompt: typeof messages, forceTool: boolean) => {
+        const result = streamText({
+          model: input.model,
+          instructions: systemPrompt({ seen: history.seen }),
+          messages: prompt,
+          tools,
+          prepareStep: ({ messages, stepNumber }) => ({
+            messages: fitMessages(messages),
+            ...(forceTool && stepNumber === 0 ? { toolChoice: "required" as const } : {}),
+          }),
+          maxOutputTokens: MAX_REPLY_TOKENS,
+          stopWhen: isStepCount(MAX_STEPS),
+          maxRetries: 0, // the model chain handles retries
+          abortSignal: input.signal,
+          onError: () => {}, // handled below; the default would print the whole request
+        });
+        for await (const part of result.stream) {
+          if (part.type === "text-delta") {
+            text += part.text;
+            emit({ type: "text", delta: part.text });
+          } else if (part.type === "error" || part.type === "abort") {
+            failed = true;
+          }
         }
+      };
+
+      await reply(messages, false);
+      if (!failed && toolCalls === 0 && ANNOUNCES.test(text)) {
+        const announced = { role: "assistant" as const, content: text };
+        text += "\n\n";
+        emit({ type: "text", delta: "\n\n" });
+        await reply([...messages, announced, { role: "user" as const, content: "Do that now by calling the tool." }] as typeof messages, true);
       }
 
       // The model changed the cart and stopped: code previews it, so there is something to say yes to.

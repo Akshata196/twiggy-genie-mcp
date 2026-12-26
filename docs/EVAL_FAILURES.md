@@ -80,3 +80,24 @@ All "after" results are fake-model and unit tests only; the real eval has not be
 - **Cause:** every egg fried rice in Chennai contains egg, so search was empty; the model did not use the profile allergy. The check was right.
 - **Fix:** prompt: say it could not be found, name the diet and allergens from `applied_constraints`, offer an alternative, never ask for them.
 - **Before / after:** eval FAIL / not verified (prompt only).
+
+## Fresh 25-intent run: 21/24, 0 violations (`evals/results/core25-run1.md`)
+The fixes below are not yet verified: tests and eval not run.
+
+### Meal request narrowed to a dish that does not exist (#2)
+- **Symptom:** "never showed a preview"; reply offered non-Jain food.
+- **Cause:** the model turned "lunch" into `dish_query: "thali"`; Mumbai has no Jain thali, and it read 0 results as "nothing Jain".
+- **Fix:** an empty dish search now lists other dishes that pass every other filter; the prompt says to pick one if the user did not name the food.
+- **Before / after:** eval FAIL / not run.
+
+### Announced a search and stopped (#6)
+- **Symptom:** "did not say it cannot be done"; the reply ended "Let me search." with no tool call.
+- **Cause:** the model ended its turn after announcing (28 output tokens).
+- **Fix:** an announcement with no tool call gets one more step with a tool required; search says plainly when a named restaurant is not in the city; prompt rule to look it up first.
+- **Before / after:** eval FAIL / not run.
+
+### Cuisine searched as a dish name (#13)
+- **Symptom:** "found no dishes", though Bengaluru has 36 matching desserts.
+- **Cause:** `dish_query: "dessert"` matches dish names only, and no dish name contains it.
+- **Fix:** in the search service, a cuisine word that no dish name uses becomes a cuisine filter ("dessert" and "Desserts" both match).
+- **Before / after:** eval FAIL / not run.

@@ -121,6 +121,15 @@ describe("Genie over /mcp", () => {
     expect(await orderCount(u.userId)).toBe(1);
   });
 
+  it("makes the model act when it only announced a search", async () => {
+    const u = await newUser();
+    const model = fake([{ text: "Let me search." }, { tool: "search_restaurants", args: { query: "Spice House 7" } }, { text: "It does not exist." }]);
+    const t = await chat(u.token, "order from Spice House 7", model);
+    expect(t.results.map((e) => e.name)).toEqual(["search_restaurants"]);
+    expect(model.doStreamCalls[1].toolChoice).toEqual({ type: "required" });
+    expect(t.text).toContain("It does not exist.");
+  });
+
   it("does not preview when the change left the cart empty", async () => {
     const p = await previewed();
     const t = await chat(p.token, "remove it", fake([{ tool: "add_to_cart", args: { dish_id: p.dish.id, mode: "set", quantity: 0 } }, { text: "Removed." }]), p.id);
