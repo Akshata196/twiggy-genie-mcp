@@ -2,8 +2,10 @@ import { createMCPClient } from "@ai-sdk/mcp";
 import { isStepCount, streamText, type ToolSet } from "ai";
 import type { LanguageModelV4 } from "@ai-sdk/provider";
 import { addMessage, loadGate, loadHistory, saveGate } from "../services/conversations";
+import { compactToolData, fitMessages } from "./fit";
 import { applyToolResult, EMPTY_GATE, markShown, placeArgs } from "./gate";
 import { systemPrompt } from "./prompts";
+import { failedText, isHinglish, placedText, previewText, secondText } from "./templates";
 
 // One chat turn: the model loop, with the tools of our own /mcp endpoint and the user's own token.
 
@@ -28,6 +30,7 @@ export interface TurnInput {
 }
 
 const MAX_STEPS = 10;
+const MAX_REPLY_TOKENS = 1024; // counted against the per-minute limit, so keep it small
 const CHANGES_GATE = ["add_to_cart", "preview_order", "place_order"];
 
 /** The JSON a tool returned: structuredContent on success, the error envelope in the text otherwise. */
@@ -58,59 +61,92 @@ export async function runGenieTurn(input: TurnInput): Promise<void> {
   // An id lives for one reply: the turn starts locked, and only this turn's results can set it again.
   let gate = EMPTY_GATE;
   let gateTouched = false;
-  let placeLeft = args ? 1 : 0;
   let text = "";
   let failed = false;
   const seen: string[] = [];
+  let needsPreview = false; // the cart changed and nothing has previewed it since
+  let preview: any = null;
+  const hinglish = isHinglish(message);
+
+  const say = (line: string) => {
+    const delta = text ? `\n\n${line}` : line;
+    text += delta;
+    emit({ type: "text", delta });
+  };
 
   const mcp = await createMCPClient({
     transport: { type: "http", url: input.mcpUrl, headers: { authorization: `Bearer ${input.token}` }, fetch: input.fetch },
   });
   try {
     const all = (await mcp.tools()) as ToolSet;
-    if (!args) delete all.place_order;
 
-    const tools: ToolSet = {};
-    for (const [name, t] of Object.entries(all)) {
-      tools[name] = {
-        ...t,
-        execute: async (modelArgs: any, options: any) => {
-          let callArgs = modelArgs;
-          if (name === "place_order") {
-            // The model's arguments are ignored. One call per yes, and none after the cart moved on.
-            if (placeLeft-- <= 0) return { isError: true, content: [{ type: "text", text: "place_order needs a new yes from the user." }] };
-            callArgs = args;
-          }
-          emit({ type: "tool_call", name, args: callArgs });
-          const result: any = await t.execute!(callArgs, options);
-          const ok = !result?.isError;
-          const data = toolData(result);
-          gate = applyToolResult(gate, name, ok, data);
-          if (CHANGES_GATE.includes(name) && ok) placeLeft = 0;
-          if (CHANGES_GATE.includes(name) && (ok || name === "place_order")) gateTouched = true;
-          if (ok) seen.push(...dishNotes(data));
-          emit({ type: "tool_result", name, ok, data });
-          return result;
-        },
-      } as ToolSet[string];
-    }
+    /** One MCP tool call, from the model or from code: traced, and fed to the gate. */
+    const run = async (name: string, callArgs: any, options: any = { toolCallId: `code-${name}`, messages: [] }) => {
+      emit({ type: "tool_call", name, args: callArgs });
+      const result: any = await all[name].execute!(callArgs, options);
+      const ok = !result?.isError;
+      const data = toolData(result);
+      gate = applyToolResult(gate, name, ok, data);
+      if (CHANGES_GATE.includes(name) && (ok || name === "place_order")) gateTouched = true;
+      if (name === "add_to_cart" && ok) needsPreview = !data.empty;
+      if (name === "preview_order") {
+        needsPreview = false;
+        preview = ok ? data : null;
+      }
+      if (ok) seen.push(...dishNotes(data));
+      emit({ type: "tool_result", name, ok, data });
+      return { result, ok, data };
+    };
 
-    const result = streamText({
-      model: input.model,
-      instructions: systemPrompt({ canPlace: args !== null, seen: history.seen }),
-      messages: [...history.messages, { role: "user" as const, content: message }],
-      tools,
-      stopWhen: isStepCount(MAX_STEPS),
-      maxRetries: 0, // the model chain handles retries
-      abortSignal: input.signal,
-      onError: () => {}, // handled below; the default would print the whole request
-    });
-    for await (const part of result.stream) {
-      if (part.type === "text-delta") {
-        text += part.text;
-        emit({ type: "text", delta: part.text });
-      } else if (part.type === "error" || part.type === "abort") {
-        failed = true;
+    if (args) {
+      // A clear yes to a shown preview: code places the order. The model is not asked at all.
+      const { ok, data } = await run("place_order", args);
+      if (ok) say(placedText(data.order, hinglish));
+      else if (gate.confirmTotal !== null) say(secondText(gate.confirmTotal, data.error.details.reasons, hinglish));
+      else say(failedText(data?.error, hinglish));
+    } else {
+      // The model never gets place_order.
+      const tools: ToolSet = {};
+      for (const [name, t] of Object.entries(all)) {
+        if (name === "place_order") continue;
+        tools[name] = {
+          ...t,
+          // The model reads a shorter copy of each result (see fit.ts).
+          toModelOutput: ({ output }: { output: any }) => {
+            const data = toolData(output);
+            return { type: "text" as const, value: data ? JSON.stringify(compactToolData(data)) : String(output?.content?.[0]?.text ?? "") };
+          },
+          execute: async (modelArgs: any, options: any) => (await run(name, modelArgs, options)).result,
+        } as ToolSet[string];
+      }
+
+      const result = streamText({
+        model: input.model,
+        instructions: systemPrompt({ seen: history.seen }),
+        messages: [...history.messages, { role: "user" as const, content: message }],
+        tools,
+        prepareStep: ({ messages }) => ({ messages: fitMessages(messages) }),
+        maxOutputTokens: MAX_REPLY_TOKENS,
+        stopWhen: isStepCount(MAX_STEPS),
+        maxRetries: 0, // the model chain handles retries
+        abortSignal: input.signal,
+        onError: () => {}, // handled below; the default would print the whole request
+      });
+      for await (const part of result.stream) {
+        if (part.type === "text-delta") {
+          text += part.text;
+          emit({ type: "text", delta: part.text });
+        } else if (part.type === "error" || part.type === "abort") {
+          failed = true;
+        }
+      }
+
+      // The model changed the cart and stopped: code previews it, so there is something to say yes to.
+      if (!failed && needsPreview) {
+        const { ok, data } = await run("preview_order", {});
+        say(ok ? previewText(data, hinglish) : failedText(data?.error, hinglish));
+      } else if (!failed && preview && gate.confirmationId && text.trim() === "") {
+        say(previewText(preview, hinglish));
       }
     }
   } catch (err) {
@@ -118,15 +154,6 @@ export async function runGenieTurn(input: TurnInput): Promise<void> {
     failed = true;
   } finally {
     await mcp.close();
-  }
-
-  // Code, not the model, states the exact total when a second yes is needed (or when the model said nothing).
-  if (!failed && gate.confirmationId && (gate.confirmTotal !== null || text.trim() === "")) {
-    const line = gate.confirmTotal !== null
-      ? `\n\nNot placed yet. Please confirm the total of ₹${gate.confirmTotal} again: reply "yes" to place it.`
-      : `Your preview is ready. Reply "yes" to place it.`;
-    text += line;
-    emit({ type: "text", delta: line });
   }
 
   await addMessage(userId, conversationId, "assistant", text, seen);

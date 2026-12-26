@@ -91,15 +91,43 @@ describe("Genie over /mcp", () => {
     expect(await orderCount(u.userId)).toBe(0);
   });
 
-  it("places on a yes, using the stored id and not the model's", async () => {
+  it("places on a yes in code, without asking the model, and replies with the real order", async () => {
     const p = await previewed();
-    const t = await chat(p.token, "haan kar do", place({ confirmation_id: "cf_fake", confirm_total: 1 }), p.id);
-    expect(t.offered).toContain("place_order");
+    const model = place({ confirmation_id: "cf_fake" });
+    const t = await chat(p.token, "yes", model, p.id);
+    expect(model.doStreamCalls.length).toBe(0);
     expect(t.results.map((e) => [e.name, e.ok])).toEqual([["place_order", true]]);
+    expect(t.text).toContain("Order placed");
+    expect(t.text).toContain(t.results[0].data.order.id);
     expect(await orderCount(p.userId)).toBe(1);
   });
 
-  it.each(["yes but make it two", "what's the ETA?"])("does not place on %j, and the old preview is locked afterwards", async (message) => {
+  it("replies in Hinglish to a Hinglish yes", async () => {
+    const p = await previewed();
+    const t = await chat(p.token, "haan kar do", fake([]), p.id);
+    expect(t.text).toContain("Order place ho gaya");
+    expect(await orderCount(p.userId)).toBe(1);
+  });
+
+  it("previews in code when the model adds to the cart and stops", async () => {
+    const u = await newUser();
+    const dish = safeDish({ diet: "nonveg", allergens: [], city: "Bengaluru" });
+    const t = await chat(u.token, "order one please", fake([{ tool: "add_to_cart", args: { dish_id: dish.id } }, { text: "Shall I place it?" }]));
+    expect(t.results.map((e) => [e.name, e.ok])).toEqual([["add_to_cart", true], ["preview_order", true]]);
+    expect(t.text).toContain(dish.name);
+    expect(t.text).toContain('Reply "yes"');
+    expect(await orderCount(u.userId)).toBe(0);
+    await chat(u.token, "yes", fake([]), t.id);
+    expect(await orderCount(u.userId)).toBe(1);
+  });
+
+  it("does not preview when the change left the cart empty", async () => {
+    const p = await previewed();
+    const t = await chat(p.token, "remove it", fake([{ tool: "add_to_cart", args: { dish_id: p.dish.id, mode: "set", quantity: 0 } }, { text: "Removed." }]), p.id);
+    expect(t.results.map((e) => e.name)).toEqual(["add_to_cart"]);
+  });
+
+  it.each(["yes but make it two", "yes, but make it two", "what's the ETA?"])("does not place on %j, and the old preview is locked afterwards", async (message) => {
     const p = await previewed();
     const t = await chat(p.token, message, place(), p.id);
     expect(t.offered).not.toContain("place_order");
@@ -110,7 +138,8 @@ describe("Genie over /mcp", () => {
 
   it("needs a second, separate yes over the profile budget", async () => {
     const p = await previewed({ budget: 1 });
-    const first = await chat(p.token, "yes", fake([{ tool: "place_order" }, { tool: "place_order", args: { confirm_total: 1 } }, { text: "Please confirm again." }]), p.id);
+    const first = await chat(p.token, "yes", fake([]), p.id);
+    expect(first.results.map((e) => [e.name, e.ok])).toEqual([["place_order", false]]);
     expect(await orderCount(p.userId)).toBe(0);
     const cart = await viewCart(p.userId);
     expect(cart.ok && first.text).toContain(`₹${cart.ok ? cart.total : ""}`);
@@ -123,7 +152,7 @@ describe("Genie over /mcp", () => {
     const broken = new MockLanguageModelV4({
       doStream: async () => { throw new APICallError({ message: "secret-detail", url: "http://x", requestBodyValues: {}, statusCode: 429 }); },
     });
-    const t = await chat(p.token, "yes", broken, p.id);
+    const t = await chat(p.token, "what is in it", broken, p.id);
     expect(t.events.at(-1).type).toBe("error");
     expect(JSON.stringify(t.events)).not.toContain("secret-detail");
     await chat(p.token, "yes", place(), p.id);

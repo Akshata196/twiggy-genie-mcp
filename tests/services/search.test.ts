@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import restaurantsRaw from "../../data/restaurants.json";
 import dishesRaw from "../../data/dishes.json";
-import { searchRestaurants, getMenu } from "../../src/services/search";
+import { searchRestaurants, getMenu, NOT_FOOD_WORDS } from "../../src/services/search";
 import { allergenConflicts } from "../../src/core/allergens";
 import { dietBlockReason } from "../../src/core/diet";
 import { etaMinutes, haversineKm } from "../../src/core/eta";
@@ -14,6 +14,21 @@ const veg = { diet: "veg", allergens: ["peanut"], city: "Bengaluru" };
 const dishesOf = (rid: string) => (dishesRaw as any[]).filter((d) => d.restaurant_id === rid);
 const okForVegPeanut = (d: any) =>
   d.veg_type === "veg" && !(d.allergens ?? []).includes("peanut") && !/\b(peanut|chikki)\b/i.test(d.name);
+
+describe("words that are not food in dish_query", () => {
+  const ids = (filters: object) => searchRestaurants(veg, { ...filters, limit: 20 }, { now: NOW }).restaurants.map((r) => r.id);
+  it("ignores them instead of finding nothing", () => {
+    expect(ids({ dish_query: "lunch" })).toEqual(ids({}));
+    expect(ids({ dish_query: "spicy paneer" })).toEqual(ids({ dish_query: "paneer" }));
+  });
+  it("still finds nothing for a food nobody sells", () => {
+    expect(ids({ dish_query: "sushi" })).toEqual([]);
+  });
+  it("never ignores a word that is in a dish name", () => {
+    const nameWords = new Set((dishesRaw as any[]).flatMap((d) => d.name.toLowerCase().match(/[a-z]+/g)));
+    expect(NOT_FOOD_WORDS.filter((w) => nameWords.has(w))).toEqual([]);
+  });
+});
 
 describe("search_restaurants: dish-level filters", () => {
   it("returns a restaurant only if ONE dish satisfies price and spice together", () => {

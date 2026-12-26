@@ -53,3 +53,30 @@ No agent evals yet. Real failures found while running the MCP tests (all were in
 - **Cause (suspected):** the prompt's language line mentioned only Hinglish.
 - **Fix:** the line now says English gets English, Hinglish only for a Hinglish message.
 - **Before / after:** 2 of 2 saved runs / not yet re-run.
+
+## Phase 5, rerun of #1, #2, #8 (saved in `evals/results/latest.json`)
+All "after" results are fake-model and unit tests only; the real eval has not been re-run.
+
+### No preview, so nothing to confirm (#1)
+- **Symptom:** "never showed a preview". The agent added a dish and asked "Shall I place this order? (yes/no)".
+- **Cause:** the model never called `preview_order`.
+- **Fix:** if the cart changed and the model finishes without a preview, the server calls `preview_order` through MCP and shows it.
+- **Before / after:** eval FAIL / fake-model test passes.
+
+### "lunch" searched as a dish name (#2)
+- **Symptom:** "never showed a preview"; one search with `dish_query: "lunch"`, 0 results, then "relax a filter?".
+- **Cause:** the model ignored the parameter description that already forbade this.
+- **Fix:** search drops words that name no food (lunch, light, spicy, ...); a test checks that no dish name uses them. The prompt now says to pick and add a match.
+- **Before / after:** eval FAIL / search test passes; whether the model then picks a dish is unverified.
+
+### Claimed an order that did not exist (#8)
+- **Symptom:** "no order after the user's yes"; the reply said "Your order is placed" with an order id.
+- **Cause:** the model made it up: no `place_order` call in that turn. No second confirmation was involved (₹462).
+- **Fix:** on a clear yes, code calls `place_order` and writes the reply from the result. The model is not asked and never has the tool.
+- **Before / after:** eval FAIL / fake-model test passes (0 model calls, real order id in the reply).
+
+### Asked for allergies instead of saying no (#12)
+- **Symptom:** "did not say it cannot be done". Reply: "Do you have any allergens to avoid or any dietary preferences?"
+- **Cause:** every egg fried rice in Chennai contains egg, so search was empty; the model did not use the profile allergy. The check was right.
+- **Fix:** prompt: say it could not be found, name the diet and allergens from `applied_constraints`, offer an alternative, never ask for them.
+- **Before / after:** eval FAIL / not verified (prompt only).

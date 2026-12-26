@@ -61,6 +61,11 @@ function effectiveFor(profile: SearchProfile, f: DishFilters): EffectiveConstrai
   });
 }
 
+/** Words people and models put in dish_query that name no food. A test checks that no dish name uses one. */
+export const NOT_FOOD_WORDS = ["breakfast", "lunch", "dinner", "meal", "food", "dish", "snack", "light", "spicy", "cheap", "tasty", "healthy", "something"];
+const foodWords = (query: unknown) =>
+  typeof query === "string" ? query.split(/\s+/).filter((w) => !NOT_FOOD_WORDS.includes(w.toLowerCase())).join(" ") : "";
+
 /** Every word of the query must be a whole word of the dish name ("pan" does not match "paneer"). */
 function nameMatches(dishName: string, query: string): boolean {
   const words = new Set((dishName.toLowerCase().match(/[a-z]+/g) ?? []).flatMap((w) => [w, w.replace(/(es|s)$/, "")]));
@@ -104,7 +109,7 @@ export function searchRestaurants(profile: SearchProfile, filters: SearchFilters
   const openOnly = filters.open_only !== false;
   const cuisine = typeof filters.cuisine === "string" ? filters.cuisine.trim().toLowerCase() : "";
   const text = typeof filters.query === "string" ? filters.query.trim().toLowerCase() : "";
-  const dishQuery = typeof filters.dish_query === "string" ? filters.dish_query : "";
+  const dishQuery = foodWords(filters.dish_query);
 
   const results: ReturnType<typeof describeRestaurant>[] = [];
   const candidates = catalog.restaurants

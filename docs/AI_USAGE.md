@@ -37,3 +37,5 @@
 ## Phase 6
 - **AI wrote:** `evals/adversarial/**` and the `adversarial` npm script.
 - **Verified by running:** typecheck and the offline dish pickers only. The AI has not run the live suite.
+- **AI wrote:** the per-model cooldown chain, `src/agent/fit.ts`, the 25-intent option and the Model column. Verified by unit tests and typecheck only; no real model call was made.
+- **AI wrote:** code-side place and preview, `src/agent/templates.ts`, the non-food word filter and prompt changes. Verified by fake-model, search and boundary tests and typecheck; no real model call.

@@ -8,23 +8,26 @@ import { closePool } from "../src/db/client";
 import { handleMcpRequest } from "../src/mcp/handler";
 import { authenticate } from "../src/services/auth";
 import { openConversation } from "../src/services/conversations";
-import { INTENTS, UNIQUE_IDS, type Intent } from "./intents";
+import { CORE_IDS, INTENTS, UNIQUE_IDS, type Intent } from "./intents";
 import type { Call, LlmRequest, Run } from "./oracle";
-import { markdown, summarize } from "./report";
+import { markdown, modelsUsed, summarize } from "./report";
 
-// npm run eval [-- --scenarios unique] [--only 3,5] [--fresh]
+// npm run eval [-- --scenarios unique|25] [--only 3,5] [--fresh]
+// --scenarios 25 is the fixed 25-intent set, cached on its own so it can be finished over several days.
 // Runs the real Genie agent and the real /mcp handler in this process. Finished intents are cached,
 // so a run stopped by a free-tier limit continues where it left off.
 
 const DIR = "evals/results";
-const CACHE = `${DIR}/latest.json`;
 const USAGE = `${DIR}/usage.json`; // every request ever sent, including runs that were later redone
 const DELAY_MS = Number(process.env.EVAL_DELAY_MS ?? 6000); // between two requests to one provider
 
 const args = process.argv.slice(2);
 const option = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const only = option("--only")?.split(",").map(Number);
-const reportIds = option("--scenarios") === "unique" ? UNIQUE_IDS : INTENTS.map((i) => i.id);
+const set = option("--scenarios");
+const reportIds = set === "unique" ? UNIQUE_IDS : set === "25" ? CORE_IDS : INTENTS.map((i) => i.id);
+const NAME = set === "25" ? "core25" : "latest";
+const CACHE = `${DIR}/${NAME}.json`;
 const ids = only ?? reportIds;
 
 // ---------- count and throttle LLM requests ----------
@@ -33,7 +36,7 @@ let requests: LlmRequest[] = [];
 let waitedMs = 0;
 const lastStart = new Map<string, number>();
 
-async function throttle(provider: string) {
+async function throttle(provider: string) { // one key per model: the free limits are per model
   const wait = Math.max(0, (lastStart.get(provider) ?? 0) + DELAY_MS - Date.now());
   waitedMs += wait;
   await new Promise((r) => setTimeout(r, wait));
@@ -48,7 +51,7 @@ function record(model: LanguageModelV4): LanguageModelV4 {
     supportedUrls: model.supportedUrls,
     doGenerate: (o) => model.doGenerate(o),
     async doStream(o) {
-      await throttle(model.provider);
+      await throttle(`${model.provider}/${model.modelId}`);
       const entry: LlmRequest = { provider: model.provider, model: model.modelId, inputTokens: 0, outputTokens: 0, failed: false };
       requests.push(entry);
       try {
@@ -107,7 +110,14 @@ async function runIntent(intent: Intent): Promise<Run> {
     await runGenieTurn({
       ...user,
       message,
-      model: defaultModel(process.env, record),
+      // Nobody is waiting on a screen here, so wait out a per-minute limit instead of failing.
+      model: defaultModel(process.env, record, {
+        maxWaitS: 65,
+        sleep: async (ms) => {
+          waitedMs += ms;
+          await new Promise((r) => setTimeout(r, ms));
+        },
+      }),
       mcpUrl: "http://localhost:3000/mcp",
       fetch: mcpFetch,
       emit(event) {
@@ -159,7 +169,7 @@ async function main() {
     writeFileSync(CACHE, JSON.stringify(cache, null, 1));
     addUsage(run.requests);
     const failed = run.turns.some((t) => t.error);
-    console.log(failed ? "provider error" : `done (${run.calls.length} tool calls)`);
+    console.log(`${failed ? "provider error" : `done (${run.calls.length} tool calls)`} [${modelsUsed(run.requests)}]`);
     errorsInARow = failed ? errorsInARow + 1 : 0;
     if (errorsInARow === 3) {
       console.log("Three errors in a row: the free quota is probably used up. Run again later to continue.");
@@ -171,8 +181,8 @@ async function main() {
   const summary = summarize(reported, Object.values(cache).filter((r) => reportIds.includes(r.id)));
   const sent = Object.entries(readJsonFile(USAGE)).map(([key, n]) => `- ${key}: ${n}`);
   const report = `${markdown(summary)}\n\n### All requests sent, by day\n\n${sent.join("\n")}`;
-  writeFileSync(`${DIR}/latest.md`, `${report}\n`);
-  console.log(`\n${report}\n\nSaved ${CACHE} and ${DIR}/latest.md`);
+  writeFileSync(`${DIR}/${NAME}.md`, `${report}\n`);
+  console.log(`\n${report}\n\nSaved ${CACHE} and ${DIR}/${NAME}.md`);
 }
 
 main()

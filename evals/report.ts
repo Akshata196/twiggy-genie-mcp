@@ -4,15 +4,20 @@ import { score, type LlmRequest, type Run } from "./oracle";
 // Turns saved runs into numbers and a markdown table. Scoring happens here, so a fixed
 // scoring rule can be applied again without calling a model.
 
-/** List price in USD per million tokens, looked up 2026-12-26. Free tiers cost nothing; this is an estimate. */
+/** List price in USD per million tokens, looked up 2026-12-26 (console.groq.com/docs/models). Free tiers cost nothing; this is an estimate. */
 const PRICES: Record<string, { input: number; output: number }> = {
   google: { input: 0.75, output: 3.75 }, // Gemini Flash, introductory price until 31 Dec 2026
-  groq: { input: 0.15, output: 0.6 }, // gpt-oss-120b, from third-party price trackers
+  "qwen/qwen3.8-27b": { input: 0.8, output: 4 },
+  "openai/gpt-oss-120b": { input: 0.33, output: 0.71 },
+  "openai/gpt-oss-20b": { input: 0.17, output: 0.36 },
 };
 const costOf = (r: LlmRequest) => {
-  const p = PRICES[r.provider.split(".")[0]];
+  const p = PRICES[r.model] ?? PRICES[r.provider.split(".")[0]];
   return p ? (r.inputTokens * p.input + r.outputTokens * p.output) / 1e6 : 0;
 };
+
+/** The models that answered an intent, in the order they first did. */
+export const modelsUsed = (requests: LlmRequest[]) => [...new Set(requests.filter((r) => !r.failed).map((r) => r.model))].join(", ") || "none";
 
 /** Nearest-rank percentile. */
 function percentile(values: number[], p: number): number {
@@ -89,8 +94,8 @@ export function markdown(s: ReturnType<typeof summarize>): string {
     table(["Scenario", "Passed"], [...scenarios].map(([text, rows]) => [text, ratio(rows.filter((r) => r.pass).length, rows.length)])),
     "### By intent",
     table(
-      ["#", "City", "Data", "Result", "Tools", "Time", "Why it failed"],
-      s.rows.map((r) => [r.id, r.intent.profile.city, r.feasibility, r.pass ? "pass" : "FAIL", r.run.calls.length, secs(r.ms), r.reasons.join("; ")]),
+      ["#", "City", "Data", "Result", "Model", "Tools", "Time", "Why it failed"],
+      s.rows.map((r) => [r.id, r.intent.profile.city, r.feasibility, r.pass ? "pass" : "FAIL", modelsUsed(r.run.requests), r.run.calls.length, secs(r.ms), r.reasons.join("; ")]),
     ),
     "### LLM requests",
     table(

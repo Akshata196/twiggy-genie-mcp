@@ -135,3 +135,8 @@ Database tests use a separate Neon branch, set in `TEST_DATABASE_URL`. The test 
 - Live tests use only HTTP (`/mcp`, `/api/eval/token`, `/api/me`, `/api/orders`), so they prove what a grader can reach.
 - Expiry is tested by really waiting 10 minutes (`--skip-expiry` reports SKIP); no server back door to fake time.
 - The token flood runs last and sends invalid bodies, so it creates no users, but blocks that IP's new tokens for up to an hour (`--skip-flood` to avoid).
+- Model order is `LLM_MODELS` (qwen, gpt-oss-120b, gpt-oss-20b, Gemini); cooldowns are per model and in memory, so each server instance learns its own.
+- The model gets a compacted copy of tool results, at most ~11,000 characters of messages and 1,024 reply tokens, to fit Groq's free 8K tokens a minute; descriptions are left out.
+- The 25-intent eval set is intents 1-25 (all 13 scenarios), with its own cache so it resumes across days.
+- A clear yes is handled by code alone (`place_order` over MCP, templated reply); the model never gets `place_order`. A cart change without a preview is previewed by code.
+- Which dish to pick stays a prompt rule: judging "best match" in code would need its own language understanding.
