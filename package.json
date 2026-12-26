@@ -14,9 +14,13 @@
     "audit:data": "tsx scripts/audit-data.ts",
     "db:migrate": "tsx --env-file=.env scripts/migrate.ts",
     "seed:demo": "tsx --env-file=.env scripts/seed-demo.ts",
-    "check:flow": "tsx scripts/flow-check.ts"
+    "check:flow": "tsx scripts/flow-check.ts",
+    "eval": "tsx --env-file=.env evals/run.ts",
+    "adversarial": "tsx evals/adversarial/run.ts"
   },
   "dependencies": {
+    "@ai-sdk/google": "^4.0.149",
+    "@ai-sdk/groq": "^4.0.102",
     "@ai-sdk/mcp": "^2.0.122",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@neondatabase/serverless": "^1.2.2",

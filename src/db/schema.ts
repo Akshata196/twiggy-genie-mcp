@@ -114,6 +114,8 @@ create table if not exists conversation_state (
   updated_at timestamptz not null default now()
 );
 
+alter table conversation_state add column if not exists second_total integer;
+
 create table if not exists rate_limits (
   key text not null,
   window_start timestamptz not null,

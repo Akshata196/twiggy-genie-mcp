@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 
-// PLAN 2.2: src/mcp/** and src/app/api/** call services only. They must not import db/ or
+// PLAN 2.2: src/mcp/**, src/app/api/** and src/agent/** call services only. They must not import db/ or
 // core/guardrails, so REST and MCP cannot drift apart.
 const SRC = path.resolve(import.meta.dirname, "../src");
 
@@ -49,7 +49,7 @@ describe("import boundary checker (self-test)", () => {
 });
 
 describe("import boundary", () => {
-  for (const dir of ["mcp", "app/api"]) {
+  for (const dir of ["mcp", "app/api", "agent"]) {
     it(`src/${dir} never imports db/ or core/guardrails`, () => {
       const files = filesUnder(path.join(SRC, dir));
       expect(files.length).toBeGreaterThan(0);

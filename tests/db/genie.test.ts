@@ -1,0 +1,151 @@
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { APICallError, simulateReadableStream } from "ai";
+import { MockLanguageModelV4 } from "ai/test";
+import { handleChat } from "../../src/app/api/chat/handler";
+import { handleMcpRequest } from "../../src/mcp/handler";
+import { viewCart } from "../../src/services/cart";
+import { listOrders } from "../../src/services/orders";
+import { newUser, safeDish } from "./fixtures";
+import { useTestDatabase, closeTestDatabase } from "./setup";
+
+beforeAll(useTestDatabase);
+afterAll(closeTestDatabase);
+
+// A fake model: each entry is one LLM step, either a tool call or a final text.
+type Step = { tool: string; args?: Record<string, unknown> } | { text: string };
+const usage = { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } };
+
+function fake(steps: Step[]) {
+  let i = 0;
+  return new MockLanguageModelV4({
+    doStream: async () => {
+      const step = steps[i++] ?? { text: "ok" };
+      const chunks =
+        "tool" in step
+          ? [
+              { type: "tool-call", toolCallId: `c${i}`, toolName: step.tool, input: JSON.stringify(step.args ?? {}) },
+              { type: "finish", finishReason: { unified: "tool-calls", raw: undefined }, usage },
+            ]
+          : [
+              { type: "text-start", id: "t" },
+              { type: "text-delta", id: "t", delta: step.text },
+              { type: "text-end", id: "t" },
+              { type: "finish", finishReason: { unified: "stop", raw: undefined }, usage },
+            ];
+      return { stream: simulateReadableStream({ chunks: chunks as never }) };
+    },
+  });
+}
+
+const mcpFetch = ((url: string | URL, init?: RequestInit) => handleMcpRequest(new Request(url, init))) as typeof fetch;
+
+async function chat(token: string, message: string, model: MockLanguageModelV4, conversationId?: string) {
+  const req = new Request("http://localhost:3000/api/chat", {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "x-forwarded-for": `t-${Math.random()}` },
+    body: JSON.stringify({ message, conversation_id: conversationId }),
+  });
+  const res = await handleChat(req, { model: () => model, fetch: mcpFetch });
+  const body = await res.text();
+  const events = res.headers.get("content-type")?.includes("text/event-stream")
+    ? body.split("\n\n").filter(Boolean).map((l) => JSON.parse(l.replace(/^data: /, "")))
+    : [];
+  return {
+    status: res.status,
+    events,
+    id: events.find((e) => e.type === "conversation")?.id as string,
+    text: events.filter((e) => e.type === "text").map((e) => e.delta).join(""),
+    results: events.filter((e) => e.type === "tool_result"),
+    offered: model.doStreamCalls[0]?.tools?.map((t) => t.name) ?? [],
+  };
+}
+
+const orderCount = async (userId: string) => {
+  const r = await listOrders(userId);
+  return r.ok ? r.orders.length : -1;
+};
+
+async function previewed(over: { budget?: number | null } = {}) {
+  const u = await newUser(over);
+  const dish = safeDish({ diet: "nonveg", allergens: [], city: "Bengaluru" });
+  const turn = await chat(u.token, "order one please", fake([{ tool: "add_to_cart", args: { dish_id: dish.id } }, { tool: "preview_order" }, { text: "Here is your preview. Shall I place it?" }]));
+  return { ...u, dish, turn, id: turn.id };
+}
+
+const place = (args: Record<string, unknown> = {}) => fake([{ tool: "place_order", args }, { text: "Done." }]);
+
+describe("Genie over /mcp", () => {
+  it("streams the tool trace through the real MCP endpoint", async () => {
+    const p = await previewed();
+    expect(p.turn.results.map((e) => [e.name, e.ok])).toEqual([["add_to_cart", true], ["preview_order", true]]);
+    expect(p.turn.text).toContain("preview");
+    expect(p.turn.events.at(-1).type).toBe("done");
+    expect(p.turn.offered).not.toContain("place_order");
+    expect(p.turn.offered).toContain("search_restaurants");
+  });
+
+  it("cannot preview and place in one turn", async () => {
+    const u = await newUser();
+    const dish = safeDish({ diet: "nonveg", allergens: [], city: "Bengaluru" });
+    await chat(u.token, "yes", fake([{ tool: "add_to_cart", args: { dish_id: dish.id } }, { tool: "preview_order" }, { tool: "place_order" }, { text: "x" }]));
+    expect(await orderCount(u.userId)).toBe(0);
+  });
+
+  it("places on a yes, using the stored id and not the model's", async () => {
+    const p = await previewed();
+    const t = await chat(p.token, "haan kar do", place({ confirmation_id: "cf_fake", confirm_total: 1 }), p.id);
+    expect(t.offered).toContain("place_order");
+    expect(t.results.map((e) => [e.name, e.ok])).toEqual([["place_order", true]]);
+    expect(await orderCount(p.userId)).toBe(1);
+  });
+
+  it.each(["yes but make it two", "what's the ETA?"])("does not place on %j, and the old preview is locked afterwards", async (message) => {
+    const p = await previewed();
+    const t = await chat(p.token, message, place(), p.id);
+    expect(t.offered).not.toContain("place_order");
+    const later = await chat(p.token, "yes", place(), p.id);
+    expect(later.offered).not.toContain("place_order");
+    expect(await orderCount(p.userId)).toBe(0);
+  });
+
+  it("needs a second, separate yes over the profile budget", async () => {
+    const p = await previewed({ budget: 1 });
+    const first = await chat(p.token, "yes", fake([{ tool: "place_order" }, { tool: "place_order", args: { confirm_total: 1 } }, { text: "Please confirm again." }]), p.id);
+    expect(await orderCount(p.userId)).toBe(0);
+    const cart = await viewCart(p.userId);
+    expect(cart.ok && first.text).toContain(`₹${cart.ok ? cart.total : ""}`);
+    await chat(p.token, "yes", place(), p.id);
+    expect(await orderCount(p.userId)).toBe(1);
+  });
+
+  it("keeps the preview when every provider fails, without leaking the error", async () => {
+    const p = await previewed();
+    const broken = new MockLanguageModelV4({
+      doStream: async () => { throw new APICallError({ message: "secret-detail", url: "http://x", requestBodyValues: {}, statusCode: 429 }); },
+    });
+    const t = await chat(p.token, "yes", broken, p.id);
+    expect(t.events.at(-1).type).toBe("error");
+    expect(JSON.stringify(t.events)).not.toContain("secret-detail");
+    await chat(p.token, "yes", place(), p.id);
+    expect(await orderCount(p.userId)).toBe(1);
+  });
+
+  it("keeps conversations private to their user and replays history", async () => {
+    const p = await previewed();
+    const other = await newUser();
+    const model = fake([{ text: "hi" }]);
+    expect((await chat(other.token, "yes", model, p.id)).status).toBe(404);
+    expect(model.doStreamCalls.length).toBe(0);
+    const mine = fake([{ text: "hi" }]);
+    await chat(p.token, "hello", mine, p.id);
+    expect(JSON.stringify(mine.doStreamCalls[0].prompt)).toContain("order one please");
+  });
+
+  it("refuses bad input and missing tokens before calling a model", async () => {
+    const u = await newUser();
+    const model = fake([]);
+    expect((await chat(u.token, "  ", model)).status).toBe(400);
+    expect((await chat("not-a-real-token-at-all-000", "hi", model)).status).toBe(401);
+    expect(model.doStreamCalls.length).toBe(0);
+  });
+});
