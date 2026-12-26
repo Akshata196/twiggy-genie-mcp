@@ -1,5 +1,6 @@
 import { neonConfig, Pool, type PoolClient } from "@neondatabase/serverless";
 import ws from "ws";
+import { describeError, scrubError } from "./redact";
 
 // Node's built-in WebSocket cannot complete Neon's handshake, so Pool (needed for transactions) uses the ws package.
 neonConfig.webSocketConstructor = ws;
@@ -15,6 +16,10 @@ export function getPool(): Pool {
   if (!pool || poolUrl !== url) {
     void pool?.end();
     pool = new Pool({ connectionString: url });
+    // A dropped idle connection emits "error" on the pool. With no listener Node throws it, and the
+    // error carries the client object (with the password). The pool discards the dead connection by
+    // itself, so all we do is log one redacted line.
+    pool.on("error", (err: Error) => console.error("database pool error:", describeError(err)));
     poolUrl = url;
   }
   return pool;
@@ -34,7 +39,12 @@ export interface Queryable {
 
 /** Runs fn inside BEGIN/COMMIT. Any thrown error rolls everything back. */
 export async function withTx<T>(fn: (db: PoolClient) => Promise<T>): Promise<T> {
-  const client = await getPool().connect();
+  const client = await getPool().connect().catch((err) => {
+    throw scrubError(err);
+  });
+  // Same reason as the pool listener: a connection that drops between two queries must not throw uncaught.
+  const onClientError = (err: unknown) => console.error("database connection error:", describeError(err));
+  client.on("error", onClientError);
   try {
     await client.query("begin");
     const result = await fn(client);
@@ -46,8 +56,9 @@ export async function withTx<T>(fn: (db: PoolClient) => Promise<T>): Promise<T> 
     } catch {
       // the connection is already broken; the original error is the useful one
     }
-    throw err;
+    throw scrubError(err);
   } finally {
+    client.off("error", onClientError);
     client.release();
   }
 }
