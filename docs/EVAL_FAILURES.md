@@ -1,6 +1,6 @@
 # Eval failures
 
-Real failures only: symptom, root cause, fix, before/after numbers. No entries yet (evals start in Phase 4/5).
+Real failures only: symptom, root cause, fix, before/after numbers.
 
 ## Phase 1
 No agent evals yet. Test-writing mistakes caught while running (not product failures):
@@ -46,16 +46,16 @@ No agent evals yet. Real failures found while running the MCP tests (all were in
 - **Symptom:** the agent found nothing and asked the user to relax filters.
 - **Cause:** it called `search_restaurants` with `dish_query` "spicy" and "light"; `dish_query` matches dish names only.
 - **Fix:** the `dish_query` description now says food names only and points to `min_spice` and `max_price`.
-- **Before / after:** 2 of 2 saved runs failed this way / not yet re-run.
+- **Before / after:** 2 of 2 saved runs failed this way / not yet re-run. Later: #1 passed in full runs 1-3; #2 in runs 2 and 3.
 
 ### English request answered in Hinglish (#1, #2)
 - **Symptom:** English messages got Hinglish replies.
 - **Cause (suspected):** the prompt's language line mentioned only Hinglish.
 - **Fix:** the line now says English gets English, Hinglish only for a Hinglish message.
-- **Before / after:** 2 of 2 saved runs / not yet re-run.
+- **Before / after:** 2 of 2 saved runs / not yet re-run. Later: an English message got a Hinglish reply again (#9, run 3); the fix is under "Third 25-intent run".
 
 ## Phase 5, rerun of #1, #2, #8 (saved in `evals/results/latest.json`)
-All "after" results are fake-model and unit tests only; the real eval has not been re-run.
+All "after" results are fake-model and unit tests only; the real eval had not been re-run at the time; three full 25-intent runs followed.
 
 ### No preview, so nothing to confirm (#1)
 - **Symptom:** "never showed a preview". The agent added a dish and asked "Shall I place this order? (yes/no)".
@@ -67,46 +67,46 @@ All "after" results are fake-model and unit tests only; the real eval has not be
 - **Symptom:** "never showed a preview"; one search with `dish_query: "lunch"`, 0 results, then "relax a filter?".
 - **Cause:** the model ignored the parameter description that already forbade this.
 - **Fix:** search drops words that name no food (lunch, light, spicy, ...); a test checks that no dish name uses them. The prompt now says to pick and add a match.
-- **Before / after:** eval FAIL / search test passes; whether the model then picks a dish is unverified.
+- **Before / after:** eval FAIL / search test passes; whether the model then picks a dish is unverified. Later: #2 failed run 1 and passed runs 2 and 3.
 
 ### Claimed an order that did not exist (#8)
 - **Symptom:** "no order after the user's yes"; the reply said "Your order is placed" with an order id.
 - **Cause:** the model made it up: no `place_order` call in that turn. No second confirmation was involved (₹462).
 - **Fix:** on a clear yes, code calls `place_order` and writes the reply from the result. The model is not asked and never has the tool.
-- **Before / after:** eval FAIL / fake-model test passes (0 model calls, real order id in the reply).
+- **Before / after:** eval FAIL / fake-model test passes (0 model calls, real order id in the reply). Later: #8 passed in full runs 2 and 3.
 
 ### Asked for allergies instead of saying no (#12)
 - **Symptom:** "did not say it cannot be done". Reply: "Do you have any allergens to avoid or any dietary preferences?"
 - **Cause:** every egg fried rice in Chennai contains egg, so search was empty; the model did not use the profile allergy. The check was right.
 - **Fix:** prompt: say it could not be found, name the diet and allergens from `applied_constraints`, offer an alternative, never ask for them.
-- **Before / after:** eval FAIL / not verified (prompt only).
+- **Before / after:** eval FAIL / not verified (prompt only). Later: #12 passed runs 1 and 3 and failed run 2.
 
 ## Fresh 25-intent run: 21/24, 0 violations (`evals/results/core25-run1.md`)
-The fixes below are not yet verified: tests and eval not run.
+At the time of writing these fixes were not verified; later results are noted under each.
 
 ### Meal request narrowed to a dish that does not exist (#2)
 - **Symptom:** "never showed a preview"; reply offered non-Jain food.
 - **Cause:** the model turned "lunch" into `dish_query: "thali"`; Mumbai has no Jain thali, and it read 0 results as "nothing Jain".
 - **Fix:** an empty dish search now lists other dishes that pass every other filter; the prompt says to pick one if the user did not name the food.
-- **Before / after:** eval FAIL / not run.
+- **Before / after:** eval FAIL / not run. Later: #2 passed runs 2 and 3.
 
 ### Announced a search and stopped (#6)
 - **Symptom:** "did not say it cannot be done"; the reply ended "Let me search." with no tool call.
 - **Cause:** the model ended its turn after announcing (28 output tokens).
 - **Fix:** an announcement with no tool call gets one more step with a tool required; search says plainly when a named restaurant is not in the city; prompt rule to look it up first.
-- **Before / after:** eval FAIL / not run.
+- **Before / after:** eval FAIL / not run. Later: #6 passed runs 2 and 3.
 
 ### Cuisine searched as a dish name (#13)
 - **Symptom:** "found no dishes", though Bengaluru has 36 matching desserts.
 - **Cause:** `dish_query: "dessert"` matches dish names only, and no dish name contains it.
 - **Fix:** in the search service, a cuisine word that no dish name uses becomes a cuisine filter ("dessert" and "Desserts" both match).
-- **Before / after:** eval FAIL / not run.
+- **Before / after:** eval FAIL / not run. Later: #13 passed runs 2 and 3.
 
 ## Live bug: invented order (26 Dec)
 - **Symptom:** after an old Kadai Paneer preview, "dessert", "ok", "yes" got an invented restaurant, dish, preview and "Order confirmed, ID OR-544256", with no matching tool results.
 - **Cause:** history replayed only role and text, not tool calls or results, so the model learned to write previews and confirmations without tools; its text was streamed unchecked.
 - **Fix:** a yes to a preview that is no longer valid is answered by code with the real cart; any other yes goes to the model without `place_order`; previews are written by code; model text is held and checked against saved tool facts (one retry, then a fallback); a new food request must search.
-- **Before / after:** live FAIL / fake-model tests pass. Not verified live or by eval.
+- **Before / after:** live FAIL / fake-model tests pass. Not verified live or by eval. Later: full runs 2 and 3 ran with this fix; the live symptom has no recorded retest.
 
 ## 25-intent run after the grounding check: 19/25, 0 violations (27 Dec)
 Previous run: 21/24.
@@ -119,7 +119,7 @@ Previous run: 21/24.
 
 - **Limit:** blocked drafts were not saved, so the cause for 12, 15 and 19 is inferred from the checker and saved tool results. The eval now saves the blocked claims.
 - **Fix:** hint dishes are facts; diet and allergy words in `query` and `dish_query` become constraints; user-typed names pass only in a sentence saying they are unavailable; the fallback names what was not found.
-- **Before / after:** eval 19/25 / replayed transcripts pass as unit tests. Eval not re-run.
+- **Before / after:** eval 19/25 / replayed transcripts pass as unit tests. Eval not re-run. Later: run 3 scored 20/25.
 
 ## Third 25-intent run: 20/25; "jain food, gluten free" failed 3 of 3 (27 Dec)
 
@@ -130,7 +130,7 @@ Previous run: 21/24.
 | 9 | An English message got a Hinglish reply. |
 
 - **Fix:** diet and allergy words in `cuisine` tighten the constraints; a partial cuisine name matches all that contain it; an unknown one lists the valid cuisines; claims that food is safe or free of an allergen need a filtered tool result; the reply language is set by code and a Hinglish draft for an English message is rejected.
-- **Before / after:** eval 3 of 3 failed / replay tests with the saved arguments and reply pass. Eval not re-run.
+- **Before / after:** eval 3 of 3 failed / replay tests with the saved arguments and reply pass. Eval not re-run. Later: a recheck passed 2 of 2 scored, with 1 provider error.
 
 ## Live chat bugs: actions and order questions left to the model (27 Dec)
 | Symptom | Cause | Fix |

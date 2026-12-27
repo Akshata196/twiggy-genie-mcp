@@ -24,19 +24,16 @@ Newest phase last. Numbers marked **measured** come from a real run; anything el
 - `/api/health` never touches the DB.
 - `/api/dbprobe` is a temporary token-protected route to measure DB latency from the deployed function. **It must be deleted before Phase 0 closes** (not "sometime in Phase 2").
 
-### Quota gate (pending)
-Estimates from PLAN 2.1 vs measured. Measurements come from `scripts/quota-probe.mjs`.
+### Quota
+Provider limits (requests and tokens per minute and per day) were never measured; `scripts/quota-probe.mjs` results were not recorded. What the evals recorded:
 
-| Provider / model | Requests per minute | Requests per day | Tokens per minute | Tokens per day | Measured |
-|---|---|---|---|---|---|
-| Gemini (model: TBD) | est. unknown | est. 20-250 | TBD | TBD | not run |
-| Groq (model: TBD) | est. ~30 | est. ~1,000 | TBD | est. ~200k | not run |
-| OpenRouter free (model: TBD) | est. ~20 | est. 50 (1,000 with $10 credit) | TBD | TBD | not run |
+- Eval requests sent (`evals/results/usage.json`): Gemini 8 on 25 Dec and 25 on 26 Dec; Groq 8, 138 and 173 on 25, 26 and 27 Dec.
+- Full 25-intent run 3 (`core25-run3.md`): 65 Groq requests, 11 failed; 134,886 input and 3,485 output tokens.
 
-Need (PLAN 2.1): about 600 requests/day or 1.5M tokens/day combined. Verdict: **not yet decided**.
+The PLAN 2.1 need (about 600 requests or 1.5M tokens a day) was never tested against the free tiers.
 
-### Region (pending)
-Neon region, Vercel region and one measured DB round trip: not yet chosen.
+### Region
+Vercel functions run in `sin1` (`vercel.json`). The Neon region is not recorded, and a DB round trip was never measured.
 
 ## Phase 1: core domain (pure, no I/O)
 - **Where the rules live:** `src/core/*`. `checkCart` in `guardrails.ts` is the single place for cart rules. It reads prices, open status, diet and allergens from the catalog and ignores anything a caller sends except dish id and quantity.
@@ -60,7 +57,7 @@ Neon region, Vercel region and one measured DB round trip: not yet chosen.
 - Dishes the keywords do not catch, noted for honesty: Rogan Josh (yoghurt in reality, no dairy tag in data).
 
 ## Phase 2: database, auth, commerce services, simulator, REST
-**Status: `npm test` 470/470 and the local flow (22/22 checks) pass against the Neon TEST branch. Not verified in this phase: the production database and the live URL.**
+**Status: `npm test` 470/470 and the local flow (22/22 checks) pass against the Neon TEST branch. Not verified in this phase: the production database and the live URL.** Later: the live attack suite passed 15 of 15 (27 Dec).
 
 ### Test database
 Database tests use a separate Neon branch, set in `TEST_DATABASE_URL`. The test guard (`tests/db/guard.ts`, tested in `tests/db/guard.test.ts`) refuses to run any database test if `TEST_DATABASE_URL` is missing or points at the same database as `DATABASE_URL` (same host and database name, even if the URL is written differently, for example with `-pooler`). A DB test that forgets to call the guard has no `DATABASE_URL` at all, so it fails instead of touching production. Tests use fresh random users and never truncate tables, so test files can run in parallel on one branch.
@@ -94,7 +91,7 @@ Database tests use a separate Neon branch, set in `TEST_DATABASE_URL`. The test 
 - `saveCart` deletes and re-inserts all cart lines on each change (at most 50 lines); simple, and the cart row lock makes it safe.
 
 ## Phase 3: the 8 MCP tools
-**Status: tests pass against the Neon TEST branch only. Not verified in this phase: MCP Inspector, Claude Code, and the live URL.**
+**Status: tests pass against the Neon TEST branch only. Not verified in this phase: MCP Inspector, Claude Code, and the live URL.** Later: MCP Inspector on the live link listed 8 tools and previewed and placed one order; the live attack suite passed 15 of 15 (27 Dec).
 
 ### Choices
 - **Tools are thin.** `src/mcp/tools.ts` cleans the input, calls one service function and wraps the result. No rule is repeated there: allergens, diet, budgets, the second confirmation and the confirmation id all stay in `core/guardrails` and `services/{cart,orders,browse}`. A boundary test already forbids `src/mcp` from importing `db/` or `core/guardrails`.

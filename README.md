@@ -86,9 +86,9 @@ GEMINI_API_KEY=
 | --- | --- | --- |
 | M1: signup, login, profile, per-user data | ✅ | Includes `POST /api/eval/token` |
 | M2: search filters, ETA, order lifecycle, closed restaurants | ✅ | |
-| M3: 8 MCP tools on `/mcp` | ⚠️ | Tested in-process with the MCP client SDK; no recorded MCP Inspector check |
+| M3: 8 MCP tools on `/mcp` | ✅ | Checked with MCP Inspector on the live link: 8 tools listed, one order previewed and placed |
 | M4: Genie chat, multi-turn, preview then yes | ⚠️ | Latest agent changes tested with a fake model only |
-| M5: allergen, diet, budget, ₹2,000 and injection guardrails | ✅ | Adversarial suite written; no recorded live run |
+| M5: allergen, diet, budget, ₹2,000 and injection guardrails | ✅ | Live attack suite passed 15 of 15 on 27 Dec 2026 |
 | M6: evals on 25 intents | ⚠️ | Not rerun after the latest agent changes |
 | G1: streaming chat and tool trace | ⚠️ | Tool steps stream live; reply text is sent whole after it is checked |
 | G2: "your usual" preference memory | ❌ | |
