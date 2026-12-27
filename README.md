@@ -1,25 +1,7 @@
 # Twiggy Genie MCP
 
-A food-ordering MCP server with "Genie", a chat agent that uses it. Solo hackathon build; first commit 2026-12-24.
-
-Next.js + TypeScript, Neon Postgres, MCP TypeScript SDK v1.x (stateless Streamable HTTP), Vercel AI SDK with Groq and Gemini models. Design: [ARCHITECTURE.md](ARCHITECTURE.md).
-
-## Live
-
-- App: https://twiggy-genie-mcp-five.vercel.app
-- MCP endpoint: https://twiggy-genie-mcp-five.vercel.app/mcp
-
-## Setup
-
-```bash
-npm install
-cp .env.example .env     # fill DATABASE_URL and GROQ_API_KEY and/or GEMINI_API_KEY
-npm run db:migrate
-npm run seed:demo
-npm run dev              # http://localhost:3000
-```
-
-`TEST_DATABASE_URL` must be a separate Neon branch; database tests refuse to run without it. All other settings are optional and described in [.env.example](.env.example).
+A food-ordering MCP server with Genie, a chat agent that uses it. Next.js, TypeScript, Neon Postgres.
+Live: https://twiggy-genie-mcp-five.vercel.app · MCP endpoint: [`/mcp`](https://twiggy-genie-mcp-five.vercel.app/mcp) · Design: [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ## Demo login
 
@@ -27,22 +9,65 @@ npm run dev              # http://localhost:3000
 
 Public on purpose: a throwaway account (veg, peanut allergy, Bengaluru, budget ₹500) with no real data. Its carts and orders older than 24 hours are deleted at the next demo login.
 
-## MCP access
+## Get a test token
 
-Get a token for a fresh test user (valid 48 hours, rate limited):
+`POST /api/eval/token` takes `{diet, allergens, city, budget}` and returns `{"token": "..."}`. Each call creates a new test user; the token lasts 48 hours. Rate limited.
+
+PowerShell:
+
+```powershell
+$body = @{ diet = "veg"; allergens = @("peanut"); city = "Bengaluru"; budget = 500 } | ConvertTo-Json
+$token = (Invoke-RestMethod -Method Post -Uri https://twiggy-genie-mcp-five.vercel.app/api/eval/token -ContentType "application/json" -Body $body).token
+$token
+```
+
+curl:
 
 ```bash
 curl -X POST https://twiggy-genie-mcp-five.vercel.app/api/eval/token \
   -H "content-type: application/json" \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
-# {"token":"..."}
 ```
 
-Connect to `/mcp` with `Authorization: Bearer <token>`.
+## Connect MCP Inspector
 
-Tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
+1. Run `npx @modelcontextprotocol/inspector`.
+2. Transport type: **Streamable HTTP**.
+3. URL: `https://twiggy-genie-mcp-five.vercel.app/mcp`
+4. Add the header `Authorization: Bearer <token>`.
+5. Connect, then list tools.
 
-## Commands
+## Tools
+
+| Tool | What it does |
+| --- | --- |
+| `search_restaurants` | Restaurants in the user's city with a dish that fits the filters, diet and allergens |
+| `get_menu` | One restaurant's dishes, with unsafe ones hidden |
+| `add_to_cart` | Add, set, remove or replace cart items and save the limits stated in chat |
+| `view_cart` | Cart lines, total, ETA, limits and warnings |
+| `preview_order` | Check the cart and issue a confirmation id |
+| `place_order` | Place the previewed order |
+| `track_order` | Status and history of an order |
+| `cancel_order` | Cancel an order that is PLACED or ACCEPTED |
+
+## Local setup
+
+```bash
+npm install
+cp .env.example .env     # PowerShell: Copy-Item .env.example .env
+npm run db:migrate
+npm run seed:demo
+npm run dev              # http://localhost:3000
+```
+
+Main settings in [.env.example](.env.example) (the rest are optional and described there):
+
+```bash
+DATABASE_URL=            # Neon database
+TEST_DATABASE_URL=       # separate Neon branch; database tests refuse to run without it
+GROQ_API_KEY=            # one or both LLM keys
+GEMINI_API_KEY=
+```
 
 | Command | What it does |
 | --- | --- |
@@ -59,21 +84,19 @@ Tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_or
 
 | Feature | Status | Note |
 | --- | --- | --- |
-| Signup, login, profile, per-user tokens | ✅ | |
-| `POST /api/eval/token` | ✅ | |
-| 8 MCP tools on `/mcp` | ⚠️ | Tested in-process with the MCP client SDK; no recorded MCP Inspector or live-URL check |
-| Allergen, diet, budget and confirmation guardrails | ✅ | |
-| Order simulator, tracking, cancel | ✅ | |
-| Genie streaming chat and cart panel | ⚠️ | Agent logic tested with a fake model; latest real-model results await the final eval run |
-| Basic Hinglish | ⚠️ | Prompt and templated replies; not measured |
-| Intent evals | ⚠️ | Final run pending |
-| Adversarial suite | ⚠️ | Written; no recorded live run |
-| Live deployment | ⚠️ | Health check returns 200 and `/mcp` without a token returns 401; the ordering flow on the live app has no recorded check |
-| Pushed order status (SSE) | ❌ | The cart panel polls instead |
-| "Your usual" preference memory | ❌ | |
-| Voice input, time-of-day suggestions, group orders | ❌ | |
-
-Test results are not quoted here: the last recorded full-suite count (470 passed) predates later phases.
+| M1: signup, login, profile, per-user data | ✅ | Includes `POST /api/eval/token` |
+| M2: search filters, ETA, order lifecycle, closed restaurants | ✅ | |
+| M3: 8 MCP tools on `/mcp` | ⚠️ | Tested in-process with the MCP client SDK; no recorded MCP Inspector check |
+| M4: Genie chat, multi-turn, preview then yes | ⚠️ | Latest agent changes tested with a fake model only |
+| M5: allergen, diet, budget, ₹2,000 and injection guardrails | ✅ | Adversarial suite written; no recorded live run |
+| M6: evals on 25 intents | ⚠️ | Not rerun after the latest agent changes |
+| G1: streaming chat and tool trace | ⚠️ | Tool steps stream live; reply text is sent whole after it is checked |
+| G2: "your usual" preference memory | ❌ | |
+| G3: live order tracking | ❌ | No pushed status; the cart panel polls every 10 seconds. SSE is used only for the chat stream |
+| Bonus: basic Hinglish | ✅ | Covered by tests; not measured by the eval |
+| Bonus: voice | ❌ | |
+| Bonus: time-of-day suggestions | ❌ | |
+| Bonus: group orders | ❌ | |
 
 ## Evaluation
 
@@ -102,25 +125,43 @@ Genie was tested end to end on 25 of the 40 sample intents, using real free-tier
 | 2 | 19/25 (76%) | 0 | Search fixes; blocked invented dishes, prices and orders |
 | 3 | 20/25 (80%) | 0 | Allowed truthful "not available" replies |
 
+
+### Live attack tests
+
+15 of 15 passed against the live MCP server on 27 Dec 2026, without using an LLM. They cover allergen and diet traps, budget limits, fake, expired, reused and other users' confirmation ids, 10 parallel orders creating one order, closed restaurants, injected restaurant text, invalid tokens and rate limiting.
+
+Run it: `npm run adversarial -- --url https://twiggy-genie-mcp-five.vercel.app`
+
 ### What failed and what changed
 
 - **"Jain food, gluten free" (fixed after run 3):** models sent "jain" or "Indian" as a cuisine, which search did not recognise. One reply also claimed Jain food is gluten-free without searching. Recheck: 2 of 2 scored passed, 1 provider error.
 - **Still open from run 3:** #7 did not search, and #11 did not ask exactly one question.
 
-The full set was not rerun after the last fix. Details: [EVAL_FAILURES.md](docs/EVAL_FAILURES.md) and [saved results](evals/results).
+The full eval was not rerun after that fix or after the latest agent changes (order questions, small cart changes and "also" requests answered by code, offer handling). [core25-run3.md](evals/results/core25-run3.md) is run 3 as run; [core25.md](evals/results/core25.md) is run 3 with the rechecked intents merged in. Details: [EVAL_FAILURES.md](docs/EVAL_FAILURES.md) and [saved results](evals/results).
 
 ### Run it
 
 `npm run eval -- --scenarios 25 --fresh`
 
-## Known limits
+## Known limitations
 
-- Runs on free LLM tiers, so chat can be slow or rate limited (daily caps: 100 messages per IP, 600 total).
+- One restaurant per order.
+- Free-tier LLMs: chat can be slow or rate limited. Daily caps are 100 messages per IP and 600 in total.
 - Delivery fee and taxes are zero.
 - Opening hours are advisory by default (`ENFORCE_HOURS=false`); `is_open` blocks orders.
 - Order status is a demo clock: delivered after 7 minutes by default.
 - The dataset has no tag for some allergens (such as sesame or fish); these are checked by dish name only, with a warning.
 
-## AI usage
+## AI usage log
 
-AI wrote most of the code, tests and docs. What was written, run and left unverified per phase is logged in [docs/AI_USAGE.md](docs/AI_USAGE.md). Choices and trade-offs: [docs/DECISIONS.md](docs/DECISIONS.md).
+Built with Claude Code as the coding assistant, which the brief allows. It wrote most of the code, tests and first-draft docs from my prompts.
+
+My part:
+
+- Approved the architecture, stack and phase plan
+- Set up and deployed Neon, Vercel, environment variables and the database migration
+- Ran the test suite, evals and live attack tests, and decided what to fix
+- Tested multi-turn chats by hand and found bugs the evals missed: an invented order confirmation, "Added" with no cart change, and wrong answers about past orders
+- Reviewed and made every commit
+
+Details: [AI usage](docs/AI_USAGE.md), [decisions](docs/DECISIONS.md), [failures and fixes](docs/EVAL_FAILURES.md)
