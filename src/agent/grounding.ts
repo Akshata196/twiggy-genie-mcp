@@ -1,3 +1,4 @@
+import { canonicalAllergens, DATA_ALLERGENS } from "../core/allergens";
 import { getCatalog } from "../core/catalog";
 
 // The model's own words are sent only if every price, ETA, id, dish and restaurant in them came from a
@@ -8,9 +9,10 @@ export interface Facts {
   amounts: number[];
   minutes: number[];
   ids: string[];
+  safe: string[]; // allergens a search, menu or cart with food in it was filtered for, plus "checked"
 }
 
-export const emptyFacts = (): Facts => ({ names: [], amounts: [], minutes: [], ids: [] });
+export const emptyFacts = (): Facts => ({ names: [], amounts: [], minutes: [], ids: [], safe: [] });
 
 const AMOUNT = /(?:₹|\brs\.?|\binr)\s*(\d[\d,]*)|(\d[\d,]*)\s*(?:rupees|rs\b)/gi;
 const MINUTES = /(\d+)\s*(?:min|mins|minute|minutes)\b/gi;
@@ -34,6 +36,9 @@ const plain = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 export function addFacts(facts: Facts, value: unknown, key = ""): Facts {
   if (Array.isArray(value)) value.forEach((v) => addFacts(facts, v, key));
   else if (value !== null && typeof value === "object") {
+    const v = value as Record<string, any>;
+    const filtered = v.applied_constraints ?? v.constraints;
+    if (filtered && (v.restaurants?.length || v.dishes?.length || v.lines?.length)) facts.safe.push("checked", ...(filtered.allergens ?? []));
     for (const [k, v] of Object.entries(value)) if (k !== "description") addFacts(facts, v, k);
   } else if (typeof value === "number") {
     if (/eta|minutes|seconds/.test(key)) facts.minutes.push(value);
@@ -62,7 +67,28 @@ export function mergeFacts(list: Facts[]): Facts {
     amounts: list.flatMap((f) => f.amounts),
     minutes: list.flatMap((f) => f.minutes),
     ids: list.flatMap((f) => f.ids),
+    safe: list.flatMap((f) => f.safe ?? []), // facts saved before this field have none
   };
+}
+
+// "gluten-free", "free of gluten", "contains no gluten", "without nuts".
+const ALLERGEN_CLAIM = /\b([a-z]+)[- ]free\b(?! (?:of|from))|\b(?:free (?:of|from)|no|without|not contain(?:ing)?|n't contain)\s+(?:any\s+)?([a-z]+)/g;
+const SAFE_CLAIM = /\b(?:is|are|be|it's|they're)\s+(?:\w+\s+){0,2}safe\b|\bsafe (?:for|to eat|option|choice)|\ballergen[- ]free\b/;
+// Saying something was not found claims nothing about any food.
+const NOT_FOUND = /\b(?:couldn't|could not|cannot|can't|unable|not able|don't have|do not have|nothing)\b|\bno\b[^.]*\b(?:found|available|restaurants?|options?|matches)\b|\bnahi\b/;
+
+/** Claims that food is safe, or free of an allergen, that no filtered tool result backs. */
+function safetyClaims(sentence: string, safe: string[]): string[] {
+  const s = plain(sentence).replace(/[\u2010-\u2015]/g, "-").replace(/’/g, "'");
+  if (s.endsWith("?") || NOT_FOUND.test(s)) return [];
+  const bad: string[] = [];
+  for (const m of s.matchAll(ALLERGEN_CLAIM)) {
+    const tokens = canonicalAllergens([m[1] ?? m[2]]).filter((t) => [...DATA_ALLERGENS, "fish", "sesame"].includes(t));
+    if (tokens.some((t) => !safe.includes(t))) bad.push(m[0]);
+  }
+  const unchecked = s.match(SAFE_CLAIM);
+  if (unchecked && !safe.includes("checked")) bad.push(unchecked[0]);
+  return bad;
 }
 
 let catalogNames: string[] | undefined;
@@ -101,6 +127,7 @@ export function ungroundedClaims(text: string, facts: Facts, ctx: { userText: st
 
   const names = facts.names.map(plain);
   for (const sentence of text.split(/(?<=[.!?\n])\s+/)) {
+    bad.push(...safetyClaims(sentence, facts.safe));
     const denial = UNAVAILABLE.test(sentence);
     const backed = (name: string) => names.some((n) => n.includes(name)) || (denial && user.includes(name));
     const lower = plain(sentence);

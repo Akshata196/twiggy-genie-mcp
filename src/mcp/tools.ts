@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { addToCart, viewCart } from "../services/cart";
 import { menuForUser, searchForUser } from "../services/browse";
+import { cuisineNames } from "../services/search";
 import { cancelOrder, placeOrder, previewOrder, trackOrder } from "../services/orders";
 import { fail, type Result } from "../services/types";
 import { errorResult, toolResult } from "./errors";
@@ -88,7 +89,7 @@ export function registerTools(server: McpServer, userId: string): void {
       readOnly: true,
       inputSchema: {
         query: text.nullish().describe("Text to find in the restaurant name, cuisine or description."),
-        cuisine: text.nullish().describe("Exact cuisine, e.g. 'Biryani'."),
+        cuisine: text.nullish().describe(`One of: ${cuisineNames().join(", ")}. A partial name matches all that contain it. Diet and allergy words belong in diet and avoid_allergens.`),
         min_rating: z.number().nullish(),
         open_only: z.boolean().nullish().describe("Default true: only restaurants that can take orders."),
         limit: z.number().nullish().describe("Default 10, at most 20."),

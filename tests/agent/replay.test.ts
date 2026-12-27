@@ -41,3 +41,37 @@ describe.each(["9", "23"] as const)("#%s", (id) => {
     expect(res.applied_constraints).toMatchObject({ diet: "jain", allergens: ["gluten"] });
   });
 });
+
+describe("third run (27 Dec): diet words sent as a cuisine", () => {
+  const jain = (city: string) => ({ diet: "jain", allergens: ["gluten"], city });
+  it.each([
+    ["9", "Delhi", { avoid_allergens: ["gluten"], cuisine: "jain", diet: "jain", limit: 5 }],
+    ["23", "Pune", { avoid_allergens: ["gluten"], cuisine: "Indian", diet: "Jain", limit: 5 }],
+  ])("#%s finds food with the saved arguments", (_id, city, args) => {
+    const res = searchRestaurants(jain(city), args, { now: new Date("2026-12-27T07:00:00Z") });
+    expect(res.restaurants.length).toBeGreaterThan(0);
+    expect(res.applied_constraints).toMatchObject({ diet: "jain", allergens: ["gluten"] });
+  });
+});
+
+describe("claims that food is safe", () => {
+  const claims = (text: string, facts = emptyFacts()) => ungroundedClaims(text, facts, { userText: "jain food, gluten free", ordered: false });
+  const searched = (allergens: string[]) => addFacts(emptyFacts(), { restaurants: [{ name: "Spice Hub" }], applied_constraints: { allergens } });
+
+  it.each([
+    "Great — Jain food should be naturally gluten-free. What would you like to order?", // #16
+    "Jain dishes are free of gluten.",
+    "Idli contains no gluten.",
+    "That one is safe for you.",
+    "These are nut‑free.",
+  ])("blocks %j without a search", (text) => expect(claims(text)).not.toEqual([]));
+
+  it("accepts the claim after a search that avoided that allergen, and no other", () => {
+    expect(claims("These are gluten-free.", searched(["gluten"]))).toEqual([]);
+    expect(claims("These are peanut-free.", searched(["gluten"]))).not.toEqual([]);
+  });
+  it.each(["I could not find gluten-free dishes.", "Would you like gluten-free options?", "Sugar-free is not something I can check."])(
+    "allows %j",
+    (text) => expect(claims(text)).toEqual([]),
+  );
+});

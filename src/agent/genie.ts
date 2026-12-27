@@ -158,7 +158,7 @@ export async function runGenieTurn(input: TurnInput): Promise<void> {
         let draft = "";
         const result = streamText({
           model: input.model,
-          instructions: systemPrompt({ seen: history.seen }),
+          instructions: systemPrompt({ seen: history.seen, hinglish }),
           messages: prompt,
           tools,
           prepareStep: ({ messages, stepNumber }) => ({
@@ -184,7 +184,8 @@ export async function runGenieTurn(input: TurnInput): Promise<void> {
       const check = (draft: string) => {
         const claims = ungroundedClaims(draft, mergeFacts([...history.facts, facts]), { userText, ordered });
         if (claims.length) emit({ type: "ungrounded", claims });
-        return claims.length === 0;
+        // A Hinglish answer to an English message is replaced too.
+        return claims.length === 0 && (hinglish || !isHinglish(draft));
       };
       /** Code writes the reply when there is a preview, or a changed cart to preview. */
       const codeReplies = () => needsPreview || !!(preview && gate.confirmationId);
@@ -193,7 +194,7 @@ export async function runGenieTurn(input: TurnInput): Promise<void> {
       if (!failed && !codeReplies()) {
         const announced = toolCalls === 0 && ANNOUNCES.test(draft);
         if (!check(draft) || announced) {
-          const retry = [...messages, { role: "assistant" as const, content: draft || "…" }, { role: "user" as const, content: "Do that now by calling the tool, and answer only from its result." }];
+          const retry = [...messages, { role: "assistant" as const, content: draft || "…" }, { role: "user" as const, content: `Do that now by calling the tool, and answer only from its result, in ${hinglish ? "Hinglish" : "English"}.` }];
           draft = await reply(retry as typeof messages, "any");
           if (!failed && !codeReplies() && !check(draft)) draft = "";
         }

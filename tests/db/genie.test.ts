@@ -220,6 +220,14 @@ describe("Genie over /mcp", () => {
     expect(t.text).toBe("Here is what I found.");
   });
 
+  it("replaces a Hinglish answer to an English message", async () => {
+    const u = await newUser();
+    const model = fake([{ text: "Aapke liye kuch nahi hai." }, { text: "What would you like?" }]);
+    const t = await chat(u.token, "hello", model);
+    expect(t.text).toBe("What would you like?");
+    expect(JSON.stringify(model.doStreamCalls[0].prompt)).toContain("Reply in English");
+  });
+
   it("shows the code-built preview, not the model's version of it", async () => {
     const p = await previewed();
     expect(p.turn.text).toContain(p.dish.name);

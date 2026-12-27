@@ -120,3 +120,14 @@ Previous run: 21/24.
 - **Limit:** blocked drafts were not saved, so the cause for 12, 15 and 19 is inferred from the checker and saved tool results. The eval now saves the blocked claims.
 - **Fix:** hint dishes are facts; diet and allergy words in `query` and `dish_query` become constraints; user-typed names pass only in a sentence saying they are unavailable; the fallback names what was not found.
 - **Before / after:** eval 19/25 / replayed transcripts pass as unit tests. Eval not re-run.
+
+## Third 25-intent run: 20/25; "jain food, gluten free" failed 3 of 3 (27 Dec)
+
+| # | Root cause |
+|---|---|
+| 9, 23 | The model sent `cuisine: "jain"` and `cuisine: "Indian"`; cuisine was matched exactly, so 0 results (a direct search without it finds 8 and 10). |
+| 16 | No tool call. The reply claimed Jain food is naturally gluten-free, which is false, and passed the grounding check. |
+| 9 | An English message got a Hinglish reply. |
+
+- **Fix:** diet and allergy words in `cuisine` tighten the constraints; a partial cuisine name matches all that contain it; an unknown one lists the valid cuisines; claims that food is safe or free of an allergen need a filtered tool result; the reply language is set by code and a Hinglish draft for an English message is rejected.
+- **Before / after:** eval 3 of 3 failed / replay tests with the saved arguments and reply pass. Eval not re-run.

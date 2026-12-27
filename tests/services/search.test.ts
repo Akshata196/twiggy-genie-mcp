@@ -305,3 +305,31 @@ describe("search_restaurants: diet and allergy words are filters, not names", ()
     expect(search({ dish_query: "veg food" }).applied_constraints.diet).toBe("veg");
   });
 });
+
+describe("search_restaurants: the cuisine field", () => {
+  const delhi = { diet: "nonveg", allergens: [] as string[], city: "Delhi" };
+  const search = (filters: object, profile = delhi) => searchRestaurants(profile, { ...filters, limit: 20 }, { now: NOW });
+  const cuisinesOf = (cuisine: string) => new Set(search({ cuisine }).restaurants.map((r) => r.cuisine));
+
+  it("treats diet and allergy words as constraints", () => {
+    const res = search({ cuisine: "jain gluten free" });
+    expect(res.restaurants.length).toBeGreaterThan(0);
+    expect(res.applied_constraints).toMatchObject({ diet: "jain", allergens: ["gluten"] });
+  });
+  it("matches every cuisine that holds a partial name", () => {
+    const open = catalog.restaurants.filter((r) => r.city === "Delhi" && r.is_open && r.cuisine.endsWith("Indian"));
+    expect([...cuisinesOf("Indian")].sort()).toEqual([...new Set(open.map((r) => r.cuisine))].sort());
+    const everywhere = catalog.cities().flatMap((city) => searchRestaurants({ ...delhi, city }, { cuisine: "Indian", limit: 20 }, { now: NOW }).restaurants);
+    expect(new Set(everywhere.map((r) => r.cuisine))).toEqual(new Set(["North Indian", "South Indian"]));
+  });
+  it("returns nothing for an unknown cuisine and lists the valid ones", () => {
+    const res = search({ cuisine: "Martian" });
+    expect(res.restaurants).toEqual([]);
+    expect(res.hints.join(" ")).toMatch(/There is no cuisine "Martian".*North Indian/);
+  });
+  it.each(["veg", "non-veg", "gluten free", "no peanuts"])("can only tighten the profile, with cuisine %j", (cuisine) => {
+    const res = search({ cuisine }, { diet: "jain", allergens: ["dairy"], city: "Delhi" });
+    expect(res.applied_constraints.diet).toBe("jain");
+    expect(res.applied_constraints.allergens).toContain("dairy");
+  });
+});

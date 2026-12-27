@@ -76,6 +76,15 @@ function nameMatches(dishName: string, query: string): boolean {
 /** "Dessert" and "Desserts" are the same cuisine. */
 const cuisineKey = (s: string) => s.trim().toLowerCase().replace(/s$/, "");
 
+export const cuisineNames = (catalog: Catalog = getCatalog()) => [...new Set(catalog.restaurants.map((r) => r.cuisine))].sort();
+
+/** Every cuisine that has all the asked words: "Indian" is both North Indian and South Indian. */
+function cuisinesMatching(asked: string, catalog: Catalog): Set<string> {
+  const words = (s: string) => (s.toLowerCase().match(/[a-z]+/g) ?? []).map(cuisineKey);
+  const wanted = words(foodWords(asked));
+  return new Set(cuisineNames(catalog).filter((name) => wanted.every((w) => words(name).includes(w))));
+}
+
 /**
  * A cuisine typed as a food ("dessert", "chinese noodles") becomes a cuisine filter. A word that is
  * also in dish names ("biryani") stays a dish name.
@@ -132,15 +141,16 @@ export function searchRestaurants(profile: SearchProfile, filters: SearchFilters
   const now = opts.now ?? new Date();
   const asDish = splitConstraints(filters.dish_query);
   const asQuery = splitConstraints(filters.query);
+  const asCuisine = splitConstraints(filters.cuisine);
   // A query is dropped only when nothing but constraint words is in it; a restaurant name stays whole.
   const onlyConstraints = foodWords(asQuery.rest) === "";
   const eff = effectiveFor(profile, {
     ...filters,
-    diet: [filters.diet, asDish.diet, onlyConstraints ? asQuery.diet : null].reduce<string | null>(
+    diet: [filters.diet, asDish.diet, asCuisine.diet, onlyConstraints ? asQuery.diet : null].reduce<string | null>(
       (strictest, d) => (d && dietRank(normalizeDiet(d) ?? "nonveg") >= dietRank(normalizeDiet(strictest) ?? "nonveg") ? d : strictest),
       filters.diet ?? null,
     ),
-    avoid_allergens: [...(filters.avoid_allergens ?? []), ...asDish.avoid, ...(onlyConstraints ? asQuery.avoid : [])],
+    avoid_allergens: [...(filters.avoid_allergens ?? []), ...asDish.avoid, ...asCuisine.avoid, ...(onlyConstraints ? asQuery.avoid : [])],
   });
   const loc = resolveLocation(profile, catalog);
   const hints: string[] = [];
@@ -161,15 +171,16 @@ export function searchRestaurants(profile: SearchProfile, filters: SearchFilters
   const limit = Math.min(20, Math.max(1, Math.floor(num(filters.limit) ?? 10)));
   const openOnly = filters.open_only !== false;
   const split = splitCuisine(asDish.rest, catalog);
-  const askedCuisine = typeof filters.cuisine === "string" && filters.cuisine.trim() ? filters.cuisine : split.cuisine;
-  const cuisine = cuisineKey(askedCuisine);
+  // What is left of the cuisine field after diet and allergy words. "food" alone is no cuisine.
+  const askedCuisine = foodWords(asCuisine.rest) ? (filters.cuisine as string).trim() : split.cuisine;
+  const cuisines = askedCuisine ? cuisinesMatching(asCuisine.rest || askedCuisine, catalog) : null;
   const text = typeof filters.query === "string" && !onlyConstraints ? filters.query.trim().toLowerCase() : "";
   const dishQuery = split.food;
 
   const candidates = catalog.restaurants
     .filter((r) => r.city === profileCity)
     .filter((r) => !openOnly || canOrder(r, now, opts.enforceHours))
-    .filter((r) => !cuisine || cuisineKey(r.cuisine) === cuisine)
+    .filter((r) => !cuisines || cuisines.has(r.cuisine))
     .filter((r) => minRating === undefined || r.rating >= minRating)
     .filter((r) => !text || `${r.name} ${r.cuisine} ${r.description}`.toLowerCase().includes(text))
     .sort((a, b) => b.rating - a.rating || a.id.localeCompare(b.id));
@@ -202,18 +213,20 @@ export function searchRestaurants(profile: SearchProfile, filters: SearchFilters
   if (results.length === 0) {
     const inCity = catalog.restaurants.filter((r) => r.city === profileCity);
     const open = inCity.filter((r) => r.is_open);
-    const cuisines = [...new Set(open.map((r) => r.cuisine))].sort();
+    const available = [...new Set(open.map((r) => r.cuisine))].sort();
     const unknownName = text && !inCity.some((r) => `${r.name} ${r.cuisine} ${r.description}`.toLowerCase().includes(text));
     const others = dishQuery ? find("").slice(0, 3) : [];
     if (unknownName) {
       hints.push(`There is no restaurant matching "${filters.query}" in ${profileCity}. Tell the user plainly.`);
-    } else if (cuisine && !open.some((r) => cuisineKey(r.cuisine) === cuisine)) {
-      hints.push(`No open ${askedCuisine} restaurants in ${profileCity}. Cuisines available there: ${cuisines.join(", ")}.`);
+    } else if (cuisines?.size === 0) {
+      hints.push(`There is no cuisine "${askedCuisine}". Valid cuisines: ${cuisineNames(catalog).join(", ")}.`);
+    } else if (cuisines && !open.some((r) => cuisines.has(r.cuisine))) {
+      hints.push(`No open ${askedCuisine} restaurants in ${profileCity}. Cuisines available there: ${available.join(", ")}.`);
     } else if (others.length > 0) {
       const list = others.map((r) => `${r.matching_dishes[0].id} ${r.matching_dishes[0].name} ₹${r.matching_dishes[0].price} at ${r.name} (${r.id})`).join("; ");
       hints.push(`No dish named "${dishQuery}" passes every filter and the user's diet and allergens. These other dishes do: ${list}.`);
     } else {
-      hints.push(`Nothing in ${profileCity} matches every filter and the user's diet and allergens. Say so honestly; relax one filter (price, spice, ETA, cuisine) only if the user agrees. Cuisines available: ${cuisines.join(", ")}.`);
+      hints.push(`Nothing in ${profileCity} matches every filter and the user's diet and allergens. Say so honestly; relax one filter (price, spice, ETA, cuisine) only if the user agrees. Cuisines available: ${available.join(", ")}.`);
     }
   }
   return { ...base, restaurants: results, hints };
