@@ -34,6 +34,27 @@ function Totals({ cart }: { cart: CartView }) {
   );
 }
 
+const REASONS: Record<string, string> = {
+  HIGH_VALUE: "the total is above ₹2,000",
+  OVER_PROFILE_BUDGET: "it is over your usual budget",
+  BUDGET_RAISED: "you raised the budget",
+};
+
+const STEPS = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"];
+
+const label = (status: string) => status.charAt(0) + status.slice(1).toLowerCase().replaceAll("_", " ");
+
+function StatusSteps({ status }: { status: string }) {
+  const now = STEPS.indexOf(status);
+  return (
+    <ol className="track" aria-label="Order progress">
+      {STEPS.map((s, i) => (
+        <li key={s} className={i <= now ? "reached" : ""} aria-current={i === now ? "step" : undefined}>{label(s)}</li>
+      ))}
+    </ol>
+  );
+}
+
 interface Props {
   cart: CartView | null;
   preview: Preview | null;
@@ -103,21 +124,25 @@ export function CartPanel({ cart, preview, order, setPreview, setOrder, refreshC
 
   return (
     <>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <p className="alert" role="alert">{error}</p>}
 
       {preview && (
         <section className="card preview">
-          <h2>Order preview</h2>
+          <h2>Review your order</h2>
           <p><strong>{preview.summary.restaurant?.name}</strong></p>
           <Lines lines={preview.summary.lines} />
           <Totals cart={preview.summary} />
-          <p className="muted small">
-            {preview.summary.eta_minutes !== null && `About ${preview.summary.eta_minutes} min. `}
-            Valid until {new Date(preview.expires_at).toLocaleTimeString()}.
+          <p className="meta">
+            {preview.summary.eta_minutes !== null && `About ${preview.summary.eta_minutes} min · `}
+            Valid until {new Date(preview.expires_at).toLocaleTimeString()}
           </p>
           {preview.summary.warnings.map((w, i) => <p key={i} className="warn">{w.message}</p>)}
-          {preview.confirmTotal !== undefined && (
-            <p className="warn">Not placed yet. This order needs a second confirmation ({preview.second_confirm_reasons.join(", ")}).</p>
+          {preview.requires_second_confirmation && (
+            <p className="warn second" role="status">
+              <strong>{preview.confirmTotal === undefined ? "You will be asked to confirm twice" : "Not placed yet: confirm once more"}</strong>
+              <br />
+              Because {preview.second_confirm_reasons.map((r) => REASONS[r] ?? r).join(" and ")}.
+            </p>
           )}
           <button className="primary wide" disabled={busy} onClick={() => place(preview)}>
             {preview.confirmTotal === undefined ? "Place order" : `Confirm ₹${preview.confirmTotal} and place`}
@@ -135,7 +160,7 @@ export function CartPanel({ cart, preview, order, setPreview, setOrder, refreshC
             <p><strong>{cart.restaurant?.name}</strong></p>
             <Lines lines={cart.lines} />
             <Totals cart={cart} />
-            {cart.eta_minutes !== null && <p className="muted small">About {cart.eta_minutes} min.</p>}
+            {cart.eta_minutes !== null && <p className="meta">About {cart.eta_minutes} min</p>}
             {cart.violations.map((v, i) => <p key={i} className="error">{v.message}</p>)}
             {cart.warnings.map((w, i) => <p key={i} className="warn">{w.message}</p>)}
             <div className="row">
@@ -149,9 +174,11 @@ export function CartPanel({ cart, preview, order, setPreview, setOrder, refreshC
       {order && (
         <section className="card">
           <h2>Latest order</h2>
-          <p><span className="status">{order.status.replaceAll("_", " ")}</span> {order.restaurant?.name}</p>
+          <p><span className={order.status === "CANCELLED" ? "status cancelled" : "status"}>{label(order.status)}</span> {order.restaurant?.name}</p>
+          {order.status !== "CANCELLED" && <StatusSteps status={order.status} />}
           <Lines lines={order.items} />
-          <p className="muted small">₹{order.total} · {order.id}</p>
+          <p><strong>₹{order.total}</strong></p>
+          <p className="meta">Order {order.id}</p>
           {(order.status === "PLACED" || order.status === "ACCEPTED") && (
             <button disabled={busy} onClick={() => cancel(order.id)}>Cancel order</button>
           )}

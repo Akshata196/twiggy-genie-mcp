@@ -40,11 +40,11 @@ export function AuthForm({ demo, onDone }: { demo: DemoLogin; onDone: () => void
   return (
     <main className="auth">
       <h1>Twiggy Genie</h1>
-      <p className="muted">Order food by chatting. MCP endpoint: <code>/mcp</code></p>
-      <button className="primary wide" disabled={busy} onClick={() => send("/api/auth/login", demo)}>
-        Try the demo account
+      <p>Genie finds food, respects your diet and allergies, and orders only after you say yes.</p>
+      <button className="primary wide demo" disabled={busy} onClick={() => send("/api/auth/login", demo)}>
+        {busy ? "Signing in…" : "Try demo"}
       </button>
-      <p className="muted small">Vegetarian, peanut allergy, Bengaluru, budget ₹500.</p>
+      <p className="muted small">Demo user: vegetarian, peanut allergy, Bengaluru, budget ₹500.</p>
 
       <form className="card" onSubmit={submit}>
         <h2>{signup ? "Sign up" : "Log in"}</h2>
@@ -70,12 +70,13 @@ export function AuthForm({ demo, onDone }: { demo: DemoLogin; onDone: () => void
             <label>Default budget (₹)<input name="budget" type="number" min={1} step={1} /></label>
           </>
         )}
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && <p className="alert" role="alert">{error}</p>}
         <button className="primary" disabled={busy}>{signup ? "Create account" : "Log in"}</button>
         <button type="button" className="link" onClick={() => { setSignup(!signup); setError(""); }}>
           {signup ? "I already have an account" : "Create an account"}
         </button>
       </form>
+      <p className="meta">MCP endpoint: <code>/mcp</code></p>
     </main>
   );
 }

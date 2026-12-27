@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { GenieEvent } from "../../agent/genie";
+import { Markdown } from "./Markdown";
 
 interface Step {
   name: string;
@@ -18,18 +19,78 @@ interface Message {
   error?: string;
 }
 
-/** One line that says what the tool did. The full input and output are inside the row. */
+const LABELS: Record<string, string> = {
+  search_restaurants: "Searched restaurants",
+  get_menu: "Read the menu",
+  add_to_cart: "Updated the cart",
+  view_cart: "Checked the cart",
+  preview_order: "Previewed the order",
+  place_order: "Placed the order",
+  track_order: "Tracked the order",
+  cancel_order: "Cancelled the order",
+};
+
+const readable = (code: string) => code.replaceAll("_", " ").toLowerCase();
+
+/** A few words on how the tool went. The full input and output are inside the row. */
 function summary(step: Step): string {
-  if (!step.done) return "running…";
-  if (!step.ok) return step.data?.error?.code ?? "failed";
+  if (!step.done) return "working…";
+  if (!step.ok) return step.data?.error?.code ? readable(step.data.error.code) : "failed";
   const d = step.data;
   if (d?.restaurants) return `${d.restaurants.length} restaurants`;
   if (d?.dishes) return `${d.dishes.length} dishes`;
   if (d?.confirmation_id) return `total ₹${d.summary?.total}`;
-  if (d?.order) return d.status ?? d.order.status;
+  if (d?.order) return readable(d.status ?? d.order.status);
   if (typeof d?.total === "number") return `cart ₹${d.total}`;
-  return d?.status ?? "done";
+  return d?.status ? readable(d.status) : "done";
 }
+
+function Mark({ step }: { step: Step }) {
+  if (!step.done) return <span className="muted">…</span>;
+  return step.ok ? <span className="good">✓</span> : <span className="error">✗</span>;
+}
+
+/** All tool calls of one reply, folded into one line that shows the latest one. */
+function Steps({ steps }: { steps: Step[] }) {
+  const last = steps[steps.length - 1];
+  return (
+    <details className="steps">
+      <summary>
+        <Mark step={last} /> {LABELS[last.name] ?? last.name} <span className="muted">· {summary(last)}{steps.length > 1 && ` · ${steps.length} steps`}</span>
+      </summary>
+      {steps.map((s, n) => (
+        <details key={n} className="step">
+          <summary>
+            <Mark step={s} /> {LABELS[s.name] ?? s.name} <span className="muted">· {summary(s)}</span>
+          </summary>
+          <p className="muted small">{s.name} input</p>
+          <pre>{JSON.stringify(s.args, null, 2)}</pre>
+          {s.done && (
+            <>
+              <p className="muted small">Result</p>
+              <pre>{JSON.stringify(s.data, null, 2)}</pre>
+            </>
+          )}
+        </details>
+      ))}
+    </details>
+  );
+}
+
+/** What to tell the user when the chat request itself is refused. */
+function chatError(status: number, error?: { code?: string; message?: string }): string {
+  if (error?.code === "RATE_LIMITED") return "Today's chat limit is used up. Your cart and checkout still work from the Cart panel.";
+  if (status === 401) return "Your session ended. Please reload the page and log in again.";
+  if (status >= 500) return "Genie is having trouble right now. Please try again in a minute.";
+  return error?.message ?? "Genie could not take that message. Please try again.";
+}
+
+const EXAMPLES = [
+  "Order something spicy under ₹300, no peanuts",
+  "Kuch teekha veg dikhao, 300 ke andar",
+  "Show me good biryani places nearby",
+  "Where is my order?",
+];
 
 interface Props {
   hidden: boolean;
@@ -83,7 +144,7 @@ export function Chat({ hidden, onToolResult, onTurnStart, onTurnEnd }: Props) {
       });
       if (!res.ok || !res.body) {
         const data = await res.json().catch(() => null);
-        patchReply((m) => ({ ...m, error: data?.error?.message ?? "The chat request failed." }));
+        patchReply((m) => ({ ...m, error: chatError(res.status, data?.error) }));
       } else {
         // Server-sent events: each one is "data: {json}" followed by a blank line.
         const reader = res.body.getReader();
@@ -104,7 +165,7 @@ export function Chat({ hidden, onToolResult, onTurnStart, onTurnEnd }: Props) {
         }
       }
     } catch {
-      patchReply((m) => ({ ...m, error: "The connection dropped. Check the cart before trying again." }));
+      patchReply((m) => ({ ...m, error: "The connection dropped. Check your cart and latest order before trying again." }));
     }
     setBusy(false);
     onTurnEnd(failed);
@@ -120,40 +181,31 @@ export function Chat({ hidden, onToolResult, onTurnStart, onTurnEnd }: Props) {
       <div className="messages" aria-live="polite">
         {messages.length === 0 && (
           <div className="empty">
+            <h2>What would you like to eat?</h2>
             <p>Ask in English or Hinglish.</p>
-            {["Order something spicy under ₹300, no peanuts", "Kuch spicy veg dikhao 300 ke andar"].map((s) => (
-              <button key={s} className="chip" onClick={() => send(s)}>{s}</button>
-            ))}
+            <div className="examples">
+              {EXAMPLES.map((s) => (
+                <button key={s} className="chip" onClick={() => send(s)}>{s}</button>
+              ))}
+            </div>
           </div>
         )}
         {messages.map((m, i) => (
           <div key={i} className={`message ${m.role}`}>
-            {m.steps.map((s, n) => (
-              <details key={n} className="step">
-                <summary>
-                  <span className={!s.done ? "muted" : s.ok ? "good" : "error"}>{!s.done ? "…" : s.ok ? "✓" : "✗"}</span>{" "}
-                  <code>{s.name}</code> <span className="muted">{summary(s)}</span>
-                </summary>
-                <p className="muted small">Input</p>
-                <pre>{JSON.stringify(s.args, null, 2)}</pre>
-                {s.done && (
-                  <>
-                    <p className="muted small">Result</p>
-                    <pre>{JSON.stringify(s.data, null, 2)}</pre>
-                  </>
-                )}
-              </details>
-            ))}
-            {/* Plain text on purpose: model output is never rendered as HTML. */}
-            {m.text && <div className="bubble">{m.text}</div>}
-            {m.error && <p className="error">{m.error}</p>}
-            {busy && i === messages.length - 1 && !m.text && !m.error && <p className="muted">Genie is working…</p>}
+            {m.steps.length > 0 && <Steps steps={m.steps} />}
+            {/* Model output is never rendered as HTML. Markdown builds plain React elements. */}
+            {m.text && <div className="bubble">{m.role === "user" ? m.text : <Markdown text={m.text} />}</div>}
+            {m.error && <p className="alert" role="alert">{m.error}</p>}
+            {busy && i === messages.length - 1 && !m.text && !m.error && (
+              <div className="typing" role="status" aria-label="Genie is typing"><span /><span /><span /></div>
+            )}
           </div>
         ))}
         <div ref={end} />
       </div>
       <form className="composer" onSubmit={submit}>
-        <input value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={1000} placeholder="What would you like to eat?" aria-label="Message" />
+        <label htmlFor="message">Message</label>
+        <input id="message" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={1000} placeholder="e.g. paneer under ₹300" autoComplete="off" />
         <button className="primary" disabled={busy || !draft.trim()}>Send</button>
       </form>
     </section>

@@ -25,6 +25,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 button.link { border: 0; background: none; color: var(--accent); padding: 6px 0; }
 button.wide { width: 100%; }
+button.demo { padding: 14px; font-size: 1.1rem; margin-top: 10px; }
+:focus-visible { outline: 3px solid #1a5fd0; outline-offset: 2px; }
 label { display: block; margin: 8px 0; color: var(--muted); font-size: 0.9rem; }
 label input, label select { display: block; margin-top: 3px; color: var(--text); }
 fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 10px 0; }
@@ -37,6 +39,8 @@ legend { color: var(--muted); font-size: 0.9rem; }
 .error { color: var(--bad); }
 .warn { background: var(--warn-bg); border-radius: 8px; padding: 8px 10px; }
 .loading { text-align: center; margin-top: 40vh; }
+.meta { color: var(--muted); font-size: 0.75rem; overflow-wrap: anywhere; }
+.alert { background: #fdecea; color: var(--bad); border-radius: 8px; padding: 8px 10px; text-align: left; }
 
 .auth { max-width: 380px; margin: 0 auto; padding: 24px 16px; text-align: center; }
 .auth .card { text-align: left; margin-top: 16px; }
@@ -59,22 +63,45 @@ nav button[aria-pressed="true"] { border-color: var(--accent); color: var(--acce
 .chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .messages { flex: 1; overflow-y: auto; }
 .empty { text-align: center; color: var(--muted); padding-top: 24px; }
-.chip { margin: 4px; border-radius: 999px; font-size: 0.9rem; }
+.examples { display: flex; flex-direction: column; gap: 8px; max-width: 380px; margin: 14px auto 0; }
+.chip { border-radius: 999px; font-size: 0.9rem; }
 .message { margin: 10px 0; }
-.bubble { display: inline-block; max-width: 92%; padding: 9px 12px; border-radius: 12px; background: var(--bg); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble { display: inline-block; max-width: 92%; padding: 9px 12px; border-radius: 12px; background: var(--bg); overflow-wrap: anywhere; }
+.user .bubble { white-space: pre-wrap; }
+.bubble p, .bubble ul, .bubble ol { margin: 6px 0; }
+.bubble ul, .bubble ol { padding-left: 20px; }
+.bubble > :first-child { margin-top: 0; }
+.bubble > :last-child { margin-bottom: 0; }
 .message.user { text-align: right; }
 .user .bubble { background: var(--accent); color: #fff; text-align: left; }
-.step { border-left: 3px solid var(--line); padding-left: 8px; margin: 4px 0; font-size: 0.9rem; }
-.step summary { cursor: pointer; }
+.steps { margin: 4px 0; font-size: 0.85rem; }
+.steps summary { cursor: pointer; }
+.step { border-left: 3px solid var(--line); padding-left: 8px; margin: 4px 0; }
+.typing { display: inline-flex; gap: 4px; padding: 12px; border-radius: 12px; background: var(--bg); }
+.typing span { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: blink 1.2s infinite; }
+.typing span:nth-child(2) { animation-delay: 0.2s; }
+.typing span:nth-child(3) { animation-delay: 0.4s; }
+@keyframes blink { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .typing span { animation: none; } }
 .step pre { max-height: 200px; overflow: auto; background: var(--bg); padding: 8px; border-radius: 8px; font-size: 0.75rem; margin: 4px 0; }
-.composer { display: flex; gap: 8px; padding-top: 10px; }
+.composer { display: flex; flex-wrap: wrap; gap: 4px 8px; padding-top: 10px; }
+.composer label { width: 100%; margin: 0; font-size: 0.75rem; }
 .composer input { flex: 1; min-width: 0; }
 
 .lines { list-style: none; padding: 0; margin: 8px 0; }
 .lines li { display: flex; justify-content: space-between; gap: 10px; }
-.preview { border: 2px solid var(--accent); }
+.preview { border: 2px solid var(--accent); background: #fff8f3; box-shadow: 0 4px 16px rgb(184 67 0 / 0.18); }
+.preview h2 { color: var(--accent); }
+.second { border: 1px solid #c98a00; }
 .row { display: flex; gap: 8px; margin-top: 8px; }
 .status { font-weight: 700; color: var(--good); margin-right: 6px; font-size: 0.85rem; }
+.status.cancelled { color: var(--muted); }
+.track { list-style: none; padding: 0; margin: 10px 0; font-size: 0.8rem; color: var(--muted); }
+.track li { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+.track li::before { content: ""; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--line); }
+.track li.reached { color: var(--text); }
+.track li.reached::before { background: var(--good); border-color: var(--good); }
+.track li[aria-current] { font-weight: 700; }
 .preview-link { margin: 0 12px 8px; }
 
 /* ---------- wide screens: chat or profile on the left, cart always on the right ---------- */
