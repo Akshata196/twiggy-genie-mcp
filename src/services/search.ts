@@ -1,4 +1,4 @@
-import { dishAllergens, allergenConflicts } from "../core/allergens";
+import { dishAllergens, allergenConflicts, canonicalAllergens, DATA_ALLERGENS } from "../core/allergens";
 import { getCatalog, type Catalog } from "../core/catalog";
 import { mergeConstraints, type EffectiveConstraints } from "../core/constraints";
 import { dietBlockReason, dietRank, normalizeDiet } from "../core/diet";
@@ -93,6 +93,28 @@ function splitCuisine(dishQuery: unknown, catalog: Catalog): { food: string; cui
   return { food: foodWords(rest), cuisine };
 }
 
+/**
+ * "jain", "veg", "gluten free" or "no peanuts" typed as a name becomes a constraint (tighten-only).
+ * "veg" stays when other food words remain, since dish names use it ("veg biryani").
+ */
+function splitConstraints(value: unknown): { rest: string; diet: string | null; avoid: string[] } {
+  let rest = typeof value === "string" ? value.toLowerCase() : "";
+  let diet: string | null = null;
+  const avoid: string[] = [];
+  rest = rest.replace(/\b([a-z]+)[\s-]free\b|\b(?:no|without) ([a-z]+)\b/g, (phrase, a, b) => {
+    const known = canonicalAllergens([a ?? b]).filter((t) => DATA_ALLERGENS.includes(t));
+    avoid.push(...known);
+    return known.length ? " " : phrase;
+  });
+  rest = rest.replace(/\bnon[\s-]?veg\b/g, " ").replace(/\bjain\b/g, () => ((diet = "jain"), " "));
+  const veg = /\b(veg|vegetarian)\b/g;
+  if (foodWords(rest.replace(veg, " ").replace(/[^a-z]+/g, " ")) === "" && rest.match(veg)) {
+    diet ??= "veg";
+    rest = rest.replace(veg, " ");
+  }
+  return { rest: rest.replace(/[^a-z0-9]+/g, " ").trim(), diet, avoid };
+}
+
 function dishEta(dish: Dish, restaurant: Restaurant, loc: UserLocation | null): number | null {
   return loc ? etaMinutes([dish.prep_minutes], haversineKm(loc, restaurant)) : null;
 }
@@ -108,7 +130,18 @@ interface Shown {
 export function searchRestaurants(profile: SearchProfile, filters: SearchFilters = {}, opts: SearchOptions = {}) {
   const catalog = opts.catalog ?? getCatalog();
   const now = opts.now ?? new Date();
-  const eff = effectiveFor(profile, filters);
+  const asDish = splitConstraints(filters.dish_query);
+  const asQuery = splitConstraints(filters.query);
+  // A query is dropped only when nothing but constraint words is in it; a restaurant name stays whole.
+  const onlyConstraints = foodWords(asQuery.rest) === "";
+  const eff = effectiveFor(profile, {
+    ...filters,
+    diet: [filters.diet, asDish.diet, onlyConstraints ? asQuery.diet : null].reduce<string | null>(
+      (strictest, d) => (d && dietRank(normalizeDiet(d) ?? "nonveg") >= dietRank(normalizeDiet(strictest) ?? "nonveg") ? d : strictest),
+      filters.diet ?? null,
+    ),
+    avoid_allergens: [...(filters.avoid_allergens ?? []), ...asDish.avoid, ...(onlyConstraints ? asQuery.avoid : [])],
+  });
   const loc = resolveLocation(profile, catalog);
   const hints: string[] = [];
   const applied_constraints = { diet: eff.diet, allergens: eff.allergens, warnings: eff.warnings };
@@ -127,10 +160,10 @@ export function searchRestaurants(profile: SearchProfile, filters: SearchFilters
   const minRating = num(filters.min_rating);
   const limit = Math.min(20, Math.max(1, Math.floor(num(filters.limit) ?? 10)));
   const openOnly = filters.open_only !== false;
-  const split = splitCuisine(filters.dish_query, catalog);
+  const split = splitCuisine(asDish.rest, catalog);
   const askedCuisine = typeof filters.cuisine === "string" && filters.cuisine.trim() ? filters.cuisine : split.cuisine;
   const cuisine = cuisineKey(askedCuisine);
-  const text = typeof filters.query === "string" ? filters.query.trim().toLowerCase() : "";
+  const text = typeof filters.query === "string" && !onlyConstraints ? filters.query.trim().toLowerCase() : "";
   const dishQuery = split.food;
 
   const candidates = catalog.restaurants

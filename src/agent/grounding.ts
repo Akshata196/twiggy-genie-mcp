@@ -22,6 +22,11 @@ const ASKS_YES = /\b(?:reply|say|type)\s+(?:with\s+)?["'*“]*yes\b|\bshall i (?
 const LIMIT_WORDS = /(?:under|below|within|budget(?:\s+of)?|over|above|less than|up ?to)\s*(?:of\s+)?$/i;
 const LABELS = new Set(["total", "subtotal", "eta", "note", "price", "restaurant", "dish", "items", "your order", "delivery", "fees", "veg", "jain", "nonveg", "eggetarian"]);
 
+/** Search hints are written by code and offer dishes: "D0001 Name ₹220 at Restaurant (R001)". */
+const HINT_DISH = /(D\d{4}) (.+?) ₹(\d+) at (.+?) \((R\d{3})\)/g;
+// A name the user typed may be repeated only to say it is not there.
+const UNAVAILABLE = /\b(no|not|none|nothing|cannot|unable|unavailable|without|sorry|nahi)\b|n['’]t\b/i;
+
 const toNumber = (s: string) => Number(s.replace(/,/g, ""));
 const plain = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 
@@ -36,6 +41,13 @@ export function addFacts(facts: Facts, value: unknown, key = ""): Facts {
   } else if (typeof value === "string") {
     if (/^(name|cuisine|city)$/.test(key)) facts.names.push(value);
     if (/^(id|order_id|dish_id|restaurant_id)$/.test(key)) facts.ids.push(value);
+    if (key === "hints") {
+      for (const [, dishId, dish, price, restaurant, restaurantId] of value.matchAll(HINT_DISH)) {
+        facts.ids.push(dishId, restaurantId);
+        facts.names.push(dish, restaurant);
+        facts.amounts.push(Number(price));
+      }
+    }
     if (key === "message") {
       for (const m of value.matchAll(AMOUNT)) facts.amounts.push(toNumber(m[1] ?? m[2]));
       for (const m of value.matchAll(MINUTES)) facts.minutes.push(Number(m[1]));
@@ -88,10 +100,13 @@ export function ungroundedClaims(text: string, facts: Facts, ctx: { userText: st
   for (const m of text.matchAll(IDS)) if (!facts.ids.includes(m[1] ?? m[2])) bad.push(m[0]);
 
   const names = facts.names.map(plain);
-  const backed = (name: string) => names.some((n) => n.includes(name)) || user.includes(name);
-  const lower = plain(text);
-  for (const name of knownCatalogNames()) if (lower.includes(name) && !backed(name)) bad.push(name);
-  for (const name of namesIn(text)) if (!backed(name)) bad.push(name);
+  for (const sentence of text.split(/(?<=[.!?\n])\s+/)) {
+    const denial = UNAVAILABLE.test(sentence);
+    const backed = (name: string) => names.some((n) => n.includes(name)) || (denial && user.includes(name));
+    const lower = plain(sentence);
+    for (const name of knownCatalogNames()) if (lower.includes(name) && !backed(name)) bad.push(name);
+    for (const name of namesIn(sentence)) if (!backed(name)) bad.push(name);
+  }
 
   if (!ctx.ordered && PLACED.test(text)) bad.push("says an order was placed");
   if (ASKS_YES.test(text)) bad.push("asks for a yes without a preview");

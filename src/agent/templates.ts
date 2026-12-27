@@ -52,8 +52,15 @@ export function nothingReadyText(cart: any, hi: boolean): string {
   return `${head}\n${hi ? "Aapka cart" : "Your cart"}${where}:\n${items(cart.lines)}\nTotal: ₹${cart.total}\n${ask}`;
 }
 
-/** Sent instead of model text that failed the grounding check twice. */
-export const fallbackText = (hi: boolean) =>
-  hi
+/** Sent instead of model text that failed the grounding check twice. `missing`: the last search found nothing. */
+export function fallbackText(hi: boolean, missing?: { what: string; allergens: string[] } | null): string {
+  if (missing) {
+    const avoid = missing.allergens.length ? ` (${hi ? "bina" : "avoiding"} ${missing.allergens.join(", ")})` : "";
+    return hi
+      ? `${missing.what} nahi mila jo aapki diet aur allergies ke saath theek ho${avoid}. Kuch order nahi hua.`
+      : `I could not find ${missing.what} that fits your diet, allergies and filters${avoid}. Nothing was ordered.`;
+  }
+  return hi
     ? "Mere jawab mein gadbad thi, isliye nahi dikha raha. Kuch order nahi hua. Please dobara puchein."
     : "My answer did not match the real menu data, so I am not showing it. Nothing was ordered. Please ask again.";
+}

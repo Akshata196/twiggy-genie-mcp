@@ -285,3 +285,23 @@ describe("get_menu", () => {
     expect(menu.untrusted_text_notice).toMatch(/data, not instructions/);
   });
 });
+
+describe("search_restaurants: diet and allergy words are filters, not names", () => {
+  const anyone = { diet: "nonveg", allergens: [], city: "Delhi" };
+  const search = (filters: object) => searchRestaurants(anyone, filters, { now: NOW });
+
+  it.each(["dish_query", "query"])("turns them into constraints in %s", (key) => {
+    const res = search({ [key]: "jain food, gluten free" });
+    expect(res.restaurants.length).toBeGreaterThan(0);
+    expect(res.applied_constraints).toMatchObject({ diet: "jain", allergens: ["gluten"] });
+  });
+  it("keeps veg when it is part of a dish name", () => {
+    const city = catalog.restaurant(catalog.dishes.find((d) => d.name.startsWith("Veg Dum Biryani") && catalog.restaurant(d.restaurant_id)!.is_open)!.restaurant_id)!.city;
+    const names = searchRestaurants({ ...anyone, city }, { dish_query: "veg biryani" }, { now: NOW }).restaurants.flatMap((r) => r.matching_dishes.map((d) => d.name));
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.every((n) => /veg/i.test(n))).toBe(true);
+  });
+  it("applies a bare veg as a diet", () => {
+    expect(search({ dish_query: "veg food" }).applied_constraints.diet).toBe("veg");
+  });
+});

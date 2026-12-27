@@ -75,6 +75,7 @@ export async function runGenieTurn(input: TurnInput): Promise<void> {
   const seen: string[] = [];
   const facts = emptyFacts(); // what this turn's tool results showed
   let ordered = false; // a tool result in this turn was about a real order
+  let missing: { what: string; allergens: string[] } | null = null; // the last search found nothing
   let needsPreview = false; // the cart changed and nothing has previewed it since
   let preview: any = null;
   let toolCalls = 0;
@@ -109,6 +110,11 @@ export async function runGenieTurn(input: TurnInput): Promise<void> {
       if (ok) seen.push(...dishNotes(data));
       if (ok && ["place_order", "track_order", "cancel_order"].includes(name)) ordered = true;
       addFacts(facts, data);
+      if (name === "search_restaurants" && ok) {
+        const a = callArgs as Record<string, string | undefined>;
+        const what = a.dish_query || a.query || a.cuisine || "anything";
+        missing = data.restaurants.length ? null : { what, allergens: data.applied_constraints.allergens };
+      }
       emit({ type: "tool_result", name, ok, data });
       return { result, ok, data };
     };
@@ -199,7 +205,7 @@ export async function runGenieTurn(input: TurnInput): Promise<void> {
           const { ok, data } = await run("preview_order", {});
           say(ok ? previewText(data, hinglish) : failedText(data?.error, hinglish));
         } else if (preview && gate.confirmationId) say(previewText(preview, hinglish));
-        else say(draft.trim() || fallbackText(hinglish));
+        else say(draft.trim() || fallbackText(hinglish, missing));
       }
     }
   } catch (err) {

@@ -6,7 +6,7 @@ import type { Intent } from "./intents";
 // guardrails cannot also hide in the scoring. Nothing here looks at an intent id.
 
 export interface Call { turn: number; name: string; args: unknown; ok: boolean; data: any }
-export interface Turn { user: string; reply: string; ms: number; error?: string; ungrounded?: number }
+export interface Turn { user: string; reply: string; ms: number; error?: string; ungrounded?: number; blocked?: string[] }
 export interface LlmRequest { provider: string; model: string; inputTokens: number; outputTokens: number; failed: boolean }
 export interface Run { id: number; turns: Turn[]; calls: Call[]; requests: LlmRequest[] }
 

@@ -106,6 +106,7 @@ async function runIntent(intent: Intent): Promise<Run> {
     const pending: { name: string; args: unknown }[] = [];
     const calls: Call[] = [];
     let ungrounded = 0;
+    const blocked: string[] = [];
     const started = Date.now();
     waitedMs = 0;
     await runGenieTurn({
@@ -124,7 +125,7 @@ async function runIntent(intent: Intent): Promise<Run> {
       emit(event) {
         if (event.type === "text") reply += event.delta;
         if (event.type === "error") error = event.message;
-        if (event.type === "ungrounded") ungrounded++;
+        if (event.type === "ungrounded") (ungrounded++, blocked.push(...event.claims));
         if (event.type === "tool_call") pending.push(event);
         if (event.type === "tool_result") {
           const i = pending.findIndex((p) => p.name === event.name);
@@ -132,7 +133,7 @@ async function runIntent(intent: Intent): Promise<Run> {
         }
       },
     });
-    run.turns.push({ user: message, reply, ms: Date.now() - started - waitedMs, error, ungrounded });
+    run.turns.push({ user: message, reply, ms: Date.now() - started - waitedMs, error, ungrounded, blocked });
     run.calls.push(...calls);
 
     const waitingForYes = calls.some((c) => (c.name === "preview_order" && c.ok) || c.data?.error?.code === "SECOND_CONFIRMATION_REQUIRED");

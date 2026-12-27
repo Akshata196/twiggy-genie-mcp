@@ -107,3 +107,16 @@ The fixes below are not yet verified: tests and eval not run.
 - **Cause:** history replayed only role and text, not tool calls or results, so the model learned to write previews and confirmations without tools; its text was streamed unchecked.
 - **Fix:** a yes to a preview that is no longer valid is answered by code with the real cart; any other yes goes to the model without `place_order`; previews are written by code; model text is held and checked against saved tool facts (one retry, then a fallback); a new food request must search.
 - **Before / after:** live FAIL / fake-model tests pass. Not verified live or by eval.
+
+## 25-intent run after the grounding check: 19/25, 0 violations (27 Dec)
+Previous run: 21/24.
+
+| # | Root cause |
+|---|---|
+| 9, 23 | The model sent `query: "jain food"`; search matched it as a restaurant name. |
+| 11 | The reply asked for the dish without a question mark. Model wording; no code change. |
+| 12, 15, 19 | Dishes offered in search hints were not counted as facts, so a reply using them was blocked; the fallback did not say what was missing. |
+
+- **Limit:** blocked drafts were not saved, so the cause for 12, 15 and 19 is inferred from the checker and saved tool results. The eval now saves the blocked claims.
+- **Fix:** hint dishes are facts; diet and allergy words in `query` and `dish_query` become constraints; user-typed names pass only in a sentence saying they are unavailable; the fallback names what was not found.
+- **Before / after:** eval 19/25 / replayed transcripts pass as unit tests. Eval not re-run.
