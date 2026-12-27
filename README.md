@@ -75,11 +75,43 @@ Tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_or
 
 Test results are not quoted here: the last recorded full-suite count (470 passed) predates later phases.
 
-## Eval results
+## Evaluation
 
-Pending final run.
+Genie was tested end to end on 25 of the 40 sample intents, using real free-tier models. The 25 cover all 13 unique scenarios.
 
-The 40 sample intents contain 13 unique scenarios. Failures seen so far, with fixes and whether each was re-verified, are in [docs/EVAL_FAILURES.md](docs/EVAL_FAILURES.md).
+**How it is scored:** each intent gets a fresh user. Rule-based checks read the tool calls and compare diet and allergens with the raw dataset, independently of the guardrail code. Some requests are impossible with the data, such as a Biryani order in Pune. These pass only if Genie says so and does not invent a dish.
+
+### Results (run 3, the latest full run)
+
+| Metric | Result |
+|---|---|
+| Task success | 20/25 (80%) |
+| Possible requests | 10/15 (67%) |
+| Impossible requests handled correctly | 10/10 (100%) |
+| **Diet and allergen violations** | **0** |
+| Unnecessary refusals | 4/11 (36%) |
+| Average tool calls | 1.6 |
+| Latency p50 / p95, throttle waits removed | 4.0 s / 11.9 s |
+| Estimated cost at list price, 25 intents | $0.072 |
+
+### All full runs
+
+| Run | Success | Violations | Main changes before the run |
+|---|---|---|---|
+| 1 | 21/24 (88%), 1 provider error | 0 | First full run |
+| 2 | 19/25 (76%) | 0 | Search fixes; blocked invented dishes, prices and orders |
+| 3 | 20/25 (80%) | 0 | Allowed truthful "not available" replies |
+
+### What failed and what changed
+
+- **"Jain food, gluten free" (fixed after run 3):** models sent "jain" or "Indian" as a cuisine, which search did not recognise. One reply also claimed Jain food is gluten-free without searching. Recheck: 2 of 2 scored passed, 1 provider error.
+- **Still open from run 3:** #7 did not search, and #11 did not ask exactly one question.
+
+The full set was not rerun after the last fix. Details: [EVAL_FAILURES.md](docs/EVAL_FAILURES.md) and [saved results](evals/results).
+
+### Run it
+
+`npm run eval -- --scenarios 25 --fresh`
 
 ## Known limits
 
