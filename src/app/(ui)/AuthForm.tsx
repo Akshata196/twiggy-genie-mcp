@@ -39,44 +39,57 @@ export function AuthForm({ demo, onDone }: { demo: DemoLogin; onDone: () => void
 
   return (
     <main className="auth">
-      <h1>Twiggy Genie</h1>
-      <p>Genie finds food, respects your diet and allergies, and orders only after you say yes.</p>
-      <button className="primary wide demo" disabled={busy} onClick={() => send("/api/auth/login", demo)}>
-        {busy ? "Signing in…" : "Try demo"}
-      </button>
-      <p className="muted small">Demo user: vegetarian, peanut allergy, Bengaluru, budget ₹500.</p>
+      <section className="pitch">
+        <span className="logo" aria-hidden="true">G</span>
+        <h1>Twiggy Genie</h1>
+        <p className="lead">Order food by chatting. Genie orders only after you say yes.</p>
+        <ul className="points">
+          <li>Checks your allergies and diet</li>
+          <li>Always shows a preview first</li>
+          <li>Works in any MCP assistant</li>
+        </ul>
+      </section>
 
-      <form className="card" onSubmit={submit}>
-        <h2>{signup ? "Sign up" : "Log in"}</h2>
-        <label>Email<input name="email" type="email" required autoComplete="email" /></label>
-        <label>
-          Password
-          <input name="password" type="password" required minLength={signup ? 8 : undefined} autoComplete={signup ? "new-password" : "current-password"} />
-        </label>
-        {signup && (
-          <>
-            <label>Name<input name="name" maxLength={80} /></label>
-            <label>
-              Diet
-              <select name="diet" defaultValue="nonveg">
-                <option value="nonveg">Non-veg</option>
-                <option value="eggetarian">Eggetarian</option>
-                <option value="veg">Veg</option>
-                <option value="jain">Jain</option>
-              </select>
-            </label>
-            <label>Allergens (comma separated)<input name="allergens" placeholder="peanut, dairy" /></label>
-            <label>City<input name="city" maxLength={60} placeholder="Bengaluru" /></label>
-            <label>Default budget (₹)<input name="budget" type="number" min={1} step={1} /></label>
-          </>
-        )}
-        {error && <p className="alert" role="alert">{error}</p>}
-        <button className="primary" disabled={busy}>{signup ? "Create account" : "Log in"}</button>
-        <button type="button" className="link" onClick={() => { setSignup(!signup); setError(""); }}>
-          {signup ? "I already have an account" : "Create an account"}
+      <div className="card">
+        <button className="primary wide demo" disabled={busy} onClick={() => send("/api/auth/login", demo)}>
+          {busy ? "Signing in…" : "Try demo"}
         </button>
-      </form>
-      <p className="meta">MCP endpoint: <code>/mcp</code></p>
+        <p className="small">Demo user: vegetarian, peanut allergy, Bengaluru, budget ₹500.</p>
+        <div className="or">or</div>
+
+        <form onSubmit={submit}>
+          <h2>{signup ? "Sign up" : "Log in"}</h2>
+          <label>Email<input name="email" type="email" required autoComplete="email" /></label>
+          <label>
+            Password
+            <input name="password" type="password" required minLength={signup ? 8 : undefined} autoComplete={signup ? "new-password" : "current-password"} />
+          </label>
+          {signup && (
+            <>
+              <label>Name<input name="name" maxLength={80} /></label>
+              <label>
+                Diet
+                <select name="diet" defaultValue="nonveg">
+                  <option value="nonveg">Non-veg</option>
+                  <option value="eggetarian">Eggetarian</option>
+                  <option value="veg">Veg</option>
+                  <option value="jain">Jain</option>
+                </select>
+              </label>
+              <label>Allergens (comma separated)<input name="allergens" placeholder="peanut, dairy" /></label>
+              <label>City<input name="city" maxLength={60} placeholder="Bengaluru" /></label>
+              <label>Default budget (₹)<input name="budget" type="number" min={1} step={1} /></label>
+            </>
+          )}
+          {error && <p className="alert" role="alert">{error}</p>}
+          <button className="primary" disabled={busy}>{signup ? "Create account" : "Log in"}</button>
+          <button type="button" className="link" onClick={() => { setSignup(!signup); setError(""); }}>
+            {signup ? "I already have an account" : "Create an account"}
+          </button>
+        </form>
+      </div>
+
+      <footer className="meta">MCP endpoint: <code>/mcp</code></footer>
     </main>
   );
 }

@@ -5,7 +5,7 @@ import { handleChat } from "../../src/app/api/chat/handler";
 import { handleMcpRequest } from "../../src/mcp/handler";
 import { addToCart, viewCart } from "../../src/services/cart";
 import { listOrders } from "../../src/services/orders";
-import { newUser, safeDish } from "./fixtures";
+import { catalog, newUser, safeDish } from "./fixtures";
 import { useTestDatabase, closeTestDatabase } from "./setup";
 
 beforeAll(useTestDatabase);
@@ -74,6 +74,196 @@ async function previewed(over: { budget?: number | null } = {}) {
 
 const place = (args: Record<string, unknown> = {}) => fake([{ tool: "place_order", args }, { text: "Done." }]);
 
+const profile = { diet: "nonveg", allergens: [] as string[], city: "Bengaluru" };
+/** A turn in which the model searches and then names the given dishes. */
+async function offered(dishes: { name: string; restaurant_id: string }[]) {
+  const u = await newUser();
+  const reply = `Would you like ${dishes.map((d) => `**${d.name}** from ${catalog.restaurant(d.restaurant_id)!.name}`).join(" or ")}?`;
+  const steps: Step[] = [...dishes.map((d) => ({ tool: "get_menu", args: { restaurant_id: d.restaurant_id } })), { text: reply }];
+  const turn = await chat(u.token, "anything good", fake(steps));
+  expect(turn.text).toBe(reply);
+  return { ...u, id: turn.id };
+}
+const cartIds = async (userId: string) => {
+  const c = await viewCart(userId);
+  return c.ok ? c.lines.map((l) => l.dish_id) : null;
+};
+const names = (t: Awaited<ReturnType<typeof chat>>) => t.results.map((e) => e.name);
+
+describe("order questions skip the model", () => {
+  it("answers latest and past orders from real data, only for this user", async () => {
+    const p = await previewed();
+    await chat(p.token, "yes", fake([]), p.id);
+    for (const message of ["give me my latest orders", "Where is my order?", "mera order kahan hai", "give my past orders"]) {
+      const model = fake([]);
+      const t = await chat(p.token, message, model, p.id);
+      expect(model.doStreamCalls.length).toBe(0);
+      expect(t.text).toContain(p.dish.name);
+      expect(t.text).toMatch(/ord_/);
+      expect(names(t)).not.toContain("add_to_cart");
+    }
+    expect(await cartIds(p.userId)).toEqual([]);
+    const other = await newUser();
+    for (const message of ["Where is my order?", "past orders"]) {
+      const t = await chat(other.token, message, fake([]));
+      expect(t.text).toBe("There are no orders yet.");
+    }
+  });
+
+  it("sends 'order kadai paneer' to the model", async () => {
+    const u = await newUser();
+    const model = fake([{ tool: "search_restaurants", args: { dish_query: "kadai paneer" } }, { text: "Here." }]);
+    await chat(u.token, "order kadai paneer", model);
+    expect(model.doStreamCalls.length).toBeGreaterThan(0);
+  });
+});
+
+describe("offered dishes", () => {
+  it.each(["yes", "yes add", "add it"])("adds and previews the offered dish on %j, without the model", async (message) => {
+    const dish = safeDish(profile);
+    const u = await offered([dish]);
+    const model = fake([{ text: "Added" }]);
+    const t = await chat(u.token, message, model, u.id);
+    expect(model.doStreamCalls.length).toBe(0);
+    expect(names(t)).toEqual(["view_cart", "add_to_cart", "preview_order"]);
+    expect(await cartIds(u.userId)).toEqual([dish.id]);
+    expect(await orderCount(u.userId)).toBe(0);
+    await chat(u.token, "yes", fake([]), u.id);
+    expect(await orderCount(u.userId)).toBe(1);
+  });
+
+  it("asks which one when several were offered, then adds the named one", async () => {
+    const a = safeDish(profile);
+    const b = safeDish(profile, (d) => d.restaurant_id !== a.restaurant_id && d.name !== a.name);
+    const u = await offered([a, b]);
+    const t = await chat(u.token, "yes", fake([]), u.id);
+    expect(t.text).toContain("Which one");
+    expect(await cartIds(u.userId)).toEqual([]);
+    await chat(u.token, b.name.replace(/\s*\(.*\)/, ""), fake([]), u.id);
+    expect(await cartIds(u.userId)).toEqual([b.id]);
+  });
+});
+
+describe("false claims and place order", () => {
+  it("never says Added without add_to_cart", async () => {
+    const u = await newUser();
+    const t = await chat(u.token, "hello", fake([{ text: "Added it to your cart." }, { text: "Added it to your cart." }]));
+    expect(t.text).toContain("I have not changed your cart");
+    const orders = await chat(u.token, "hmm", fake([{ text: "You have no placed orders." }, { text: "You have no placed orders." }]));
+    expect(orders.text).not.toContain("no placed orders");
+  });
+
+  it("does not let a retry change the cart unless the user asked", async () => {
+    const u = await newUser();
+    const dish = safeDish(profile);
+    await chat(u.token, "hello", fake([{ text: "Added it." }, { tool: "add_to_cart", args: { dish_id: dish.id } }, { text: "x" }]));
+    expect(await cartIds(u.userId)).toEqual([]);
+  });
+
+  it("replies kindly to 'place order' with an empty cart", async () => {
+    const u = await newUser();
+    const model = fake([{ text: '{"ok":false}' }]);
+    const t = await chat(u.token, "place order", model);
+    expect(model.doStreamCalls.length).toBe(0);
+    expect(t.text).toContain("cart is empty");
+    expect(t.text).not.toContain("{");
+  });
+
+  it("makes the preview on 'place order' with a cart, and a yes places it", async () => {
+    const u = await newUser();
+    await addToCart(u.userId, { dish_id: safeDish(profile).id });
+    const t = await chat(u.token, "place order", fake([]));
+    expect(names(t)).toEqual(["view_cart", "preview_order"]);
+    await chat(u.token, "yes", fake([]), t.id);
+    expect(await orderCount(u.userId)).toBe(1);
+  });
+
+  it("lists at most 3 dishes for a show request", async () => {
+    const u = await newUser();
+    const t = await chat(u.token, "show me options", fake([{ tool: "search_restaurants" }, { text: "Many." }]));
+    expect(t.text.match(/^- /gm)).toHaveLength(3);
+    expect(t.offered).not.toContain("add_to_cart");
+  });
+});
+
+describe("cart changes by chat", () => {
+  const first = safeDish(profile);
+  const second = safeDish(profile, (d) => d.restaurant_id === first.restaurant_id && d.name !== first.name);
+  const plainName = (d: { name: string }) => d.name.replace(/\s*\(.*\)/, "").toLowerCase();
+
+  it("adds from the current restaurant and keeps what is there", async () => {
+    const u = await newUser();
+    await addToCart(u.userId, { dish_id: first.id });
+    const model = fake([]);
+    const t = await chat(u.token, `add a ${plainName(second)} too`, model);
+    expect(model.doStreamCalls.length).toBe(0);
+    expect(await cartIds(u.userId)).toEqual(expect.arrayContaining([first.id]));
+    expect((await cartIds(u.userId))!.length + Number(t.text.includes("Which one"))).toBe(2);
+  });
+
+  it("says when the dish is not there and keeps the cart", async () => {
+    const u = await newUser();
+    await addToCart(u.userId, { dish_id: first.id });
+    const t = await chat(u.token, "aur ek zzzz", fake([]));
+    expect(t.text).toContain("zzzz nahi mila");
+    expect(await cartIds(u.userId)).toEqual([first.id]);
+  });
+
+  it("asks which dish on 'make it two' with two dishes", async () => {
+    const u = await newUser();
+    await addToCart(u.userId, { dish_id: first.id });
+    await addToCart(u.userId, { dish_id: second.id });
+    const t = await chat(u.token, "make it two", fake([]));
+    expect(t.text).toContain("Which dish");
+    expect(names(t)).toEqual(["view_cart"]);
+  });
+});
+
+describe("more food with a full cart, cards and allergy wording", () => {
+  const open = catalog.restaurants.filter((r) => r.city === "Bengaluru" && r.is_open);
+  const hot = (id: string) => catalog.dishesOf(id).filter((d) => d.spice_level >= 3);
+  const cards = (t: Awaited<ReturnType<typeof chat>>) => t.events.find((e) => e.type === "cards")?.dishes ?? [];
+  const spice = (id: string) => catalog.dish(id)!.spice_level;
+
+  it.each([["with", true], ["without", false]])("offers spicy dishes for a restaurant %s them and keeps the cart", async (_w, has) => {
+    const r = open.find((x) => (has ? hot(x.id).length > 1 : hot(x.id).length === 0))!;
+    expect(r).toBeDefined();
+    const u = await newUser();
+    const first = catalog.dishesOf(r.id)[0];
+    await addToCart(u.userId, { dish_id: first.id });
+    const model = fake([]);
+    const t = await chat(u.token, "give some spicy also", model);
+    expect(model.doStreamCalls.length).toBe(0);
+    expect(await cartIds(u.userId)).toEqual([first.id]);
+    expect(cards(t).length).toBeGreaterThan(0);
+    for (const c of cards(t)) {
+      expect(spice(c.dish_id)).toBeGreaterThanOrEqual(3);
+      expect(catalog.dish(c.dish_id)!.restaurant_id === r.id).toBe(has);
+    }
+    expect(t.text.includes("has no spicy dishes")).toBe(!has);
+  });
+
+  it("forces the requested filters on the model's search, and shows no cards for other replies", async () => {
+    const u = await newUser();
+    const t = await chat(u.token, "show spicy options", fake([{ tool: "search_restaurants" }, { text: "Many." }]));
+    expect(cards(t)).toHaveLength(3);
+    for (const c of cards(t)) expect(spice(c.dish_id)).toBeGreaterThanOrEqual(3);
+    expect(cards(await chat(u.token, "where is my order", fake([]), t.id))).toEqual([]);
+    await addToCart(u.userId, { dish_id: safeDish(profile).id });
+    expect(cards(await chat(u.token, "what is in my cart", fake([{ tool: "view_cart" }, { text: "One item." }]), t.id))).toEqual([]);
+  });
+
+  it("says allergies were checked, not listed as allergens", async () => {
+    const u = await newUser({ allergens: ["peanut"] });
+    await addToCart(u.userId, { dish_id: safeDish({ ...profile, allergens: ["peanut"] }).id });
+    const preview = await chat(u.token, "place order", fake([]));
+    expect(preview.text).toContain("Checked for your allergies: peanut");
+    const summary = await chat(u.token, "what is in my cart", fake([{ tool: "view_cart" }, { text: "Your cart has one item.\nAllergens: peanut" }]));
+    expect(summary.text).toContain("Checked for your allergies: peanut");
+    expect(summary.text).not.toContain("Allergens:");
+  });
+});
+
 describe("Genie over /mcp", () => {
   it("streams the tool trace through the real MCP endpoint", async () => {
     const p = await previewed();
@@ -133,7 +323,8 @@ describe("Genie over /mcp", () => {
   it("does not preview when the change left the cart empty", async () => {
     const p = await previewed();
     const t = await chat(p.token, "remove it", fake([{ tool: "add_to_cart", args: { dish_id: p.dish.id, mode: "set", quantity: 0 } }, { text: "Removed." }]), p.id);
-    expect(t.results.map((e) => e.name)).toEqual(["add_to_cart"]);
+    expect(t.results.map((e) => e.name)).toEqual(["view_cart", "add_to_cart"]);
+    expect(t.text).toContain("empty");
   });
 
   it.each(["yes but make it two", "yes, but make it two", "what's the ETA?"])("does not place on %j, and the old preview is locked afterwards", async (message) => {

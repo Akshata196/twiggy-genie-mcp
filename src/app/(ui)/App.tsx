@@ -9,8 +9,11 @@ import { AuthForm, type DemoLogin } from "./AuthForm";
 import { CartPanel, type Preview } from "./CartPanel";
 import { Chat } from "./Chat";
 import { ProfileForm } from "./ProfileForm";
+import type { CartChange, Shop } from "./shop";
 
 type Tab = "chat" | "cart" | "profile";
+
+const DIETS: Record<string, string> = { nonveg: "Non-veg", eggetarian: "Eggetarian", veg: "Vegetarian", jain: "Jain" };
 
 export function App({ demo }: { demo: DemoLogin }) {
   const [profile, setProfile] = useState<Profile | null | undefined>(undefined); // undefined = still loading
@@ -75,6 +78,34 @@ function Home({ profile, setProfile }: { profile: Profile; setProfile: (p: Profi
     if (ok && (name === "add_to_cart" || name === "place_order" || name === "preview_order")) refreshCart();
   }
 
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<{ text: string; bad?: boolean; replace?: CartChange } | null>(null);
+  useEffect(() => {
+    if (!notice || notice.bad || notice.replace) return;
+    const timer = setTimeout(() => setNotice(null), 2500);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  /** Every Add button and stepper. It only changes the cart: the user asks for the preview. */
+  async function change(c: CartChange) {
+    const { name, ...body } = c;
+    setSaving(true);
+    setNotice(null);
+    const res = await api("/api/cart", "POST", body);
+    if (res.ok) {
+      setCart(res.data.cart);
+      setPreview(null); // the server has retired it
+      if (c.mode === "add") setNotice({ text: `Added ${name}` });
+    } else if (res.error.code === "DIFFERENT_RESTAURANT") {
+      setNotice({ text: `One order can only come from one restaurant. Place your ${cart?.restaurant?.name ?? "current"} order first, or replace it with ${name}.`, replace: c });
+    } else {
+      setNotice({ text: res.error.message, bad: true });
+      if (res.status === 401) setProfile(null);
+    }
+    setSaving(false);
+  }
+  const shop: Shop = { cart, saving, change };
+
   async function logout() {
     await api("/api/auth/logout", "POST");
     setProfile(null);
@@ -85,7 +116,10 @@ function Home({ profile, setProfile }: { profile: Profile; setProfile: (p: Profi
   return (
     <div className="app">
       <header>
-        <strong className="brand">Twiggy Genie</strong>
+        <div className="brand">
+          <span className="logo" aria-hidden="true">G</span>
+          Twiggy Genie
+        </div>
         <nav>
           <button aria-pressed={tab === "chat"} onClick={() => setTab("chat")}>Chat</button>
           <button className="cart-tab" aria-pressed={tab === "cart"} onClick={() => setTab("cart")}>
@@ -95,6 +129,19 @@ function Home({ profile, setProfile }: { profile: Profile; setProfile: (p: Profi
           <button onClick={logout}>Log out</button>
         </nav>
       </header>
+      {notice && (
+        <div className={notice.bad ? "toast alert" : "toast"} role={notice.bad ? "alert" : "status"}>
+          <span>{notice.text}</span>
+          {(notice.replace || notice.bad) && <button onClick={() => setNotice(null)}>{notice.replace ? "Keep cart" : "Close"}</button>}
+          {notice.replace && <button className="primary" disabled={saving} onClick={() => change({ ...notice.replace!, replace_cart: true })}>Replace cart</button>}
+        </div>
+      )}
+      <ul className="profile-chips" aria-label="Your preferences">
+        <li>{DIETS[profile.diet] ?? profile.diet}</li>
+        <li>{profile.allergens.length > 0 ? `Allergies: ${profile.allergens.join(", ")}` : "No allergies"}</li>
+        {profile.city && <li>{profile.city}</li>}
+        {profile.budget !== null && <li>Budget ₹{profile.budget}</li>}
+      </ul>
       {/* On a phone the preview card is on the Cart tab, so the chat gets a shortcut to it. */}
       {preview && tab === "chat" && (
         <button className="primary cart-tab preview-link" onClick={() => setTab("cart")}>
@@ -104,11 +151,11 @@ function Home({ profile, setProfile }: { profile: Profile; setProfile: (p: Profi
       {/* Chat and cart stay mounted so a tab switch loses nothing. On wide screens both are visible. */}
       <div className={`columns show-${tab}`}>
         <div className="main">
-          <Chat hidden={tab === "profile"} onToolResult={onToolResult} onTurnStart={() => { previewThisTurn.current = false; }} onTurnEnd={onTurnEnd} />
+          <Chat hidden={tab === "profile"} onToolResult={onToolResult} onTurnStart={() => { previewThisTurn.current = false; }} onTurnEnd={onTurnEnd} shop={shop} />
           {tab === "profile" && <ProfileForm profile={profile} onSaved={(p) => { setProfile(p); setPreview(null); refreshCart(); }} />}
         </div>
         <aside>
-          <CartPanel cart={cart} preview={preview} order={order} setPreview={setPreview} setOrder={setOrder} refreshCart={refreshCart} />
+          <CartPanel shop={shop} cart={cart} preview={preview} order={order} setPreview={setPreview} setOrder={setOrder} refreshCart={refreshCart} />
         </aside>
       </div>
     </div>

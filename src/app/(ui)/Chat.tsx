@@ -1,8 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import type { Offered } from "../../agent/dishes";
 import type { GenieEvent } from "../../agent/genie";
+import { AddControl } from "./AddControl";
 import { Markdown } from "./Markdown";
+import type { Shop } from "./shop";
 
 interface Step {
   name: string;
@@ -16,6 +19,7 @@ interface Message {
   role: "user" | "assistant";
   text: string;
   steps: Step[];
+  cards?: Offered[];
   error?: string;
 }
 
@@ -77,6 +81,22 @@ function Steps({ steps }: { steps: Step[] }) {
   );
 }
 
+/** The dishes the reply is about (chosen by the server), each with Add or a stepper. */
+function DishCards({ dishes, shop }: { dishes: Offered[]; shop: Shop }) {
+  return (
+    <div className="dish-cards">
+      {dishes.map(({ avoid_allergens, diet, budget, ...d }) => (
+        <div key={d.dish_id} className="card dish-card">
+          <strong>{d.name}</strong>
+          <span className="muted small">{d.restaurant}</span>
+          <span className="small">₹{d.price}{d.eta_minutes !== null && ` · ${d.eta_minutes} min`}</span>
+          <AddControl shop={shop} dish={d} limits={{ avoid_allergens, diet, budget }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** What to tell the user when the chat request itself is refused. */
 function chatError(status: number, error?: { code?: string; message?: string }): string {
   if (error?.code === "RATE_LIMITED") return "Today's chat limit is used up. Your cart and checkout still work from the Cart panel.";
@@ -88,7 +108,7 @@ function chatError(status: number, error?: { code?: string; message?: string }):
 const EXAMPLES = [
   "Order something spicy under ₹300, no peanuts",
   "Kuch teekha veg dikhao, 300 ke andar",
-  "Show me good biryani places nearby",
+  "I want a dessert under ₹150",
   "Where is my order?",
 ];
 
@@ -97,9 +117,10 @@ interface Props {
   onToolResult: (name: string, ok: boolean, data: any) => void;
   onTurnStart: () => void;
   onTurnEnd: (failed: boolean) => void;
+  shop: Shop;
 }
 
-export function Chat({ hidden, onToolResult, onTurnStart, onTurnEnd }: Props) {
+export function Chat({ hidden, onToolResult, onTurnStart, onTurnEnd, shop }: Props) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -126,6 +147,7 @@ export function Chat({ hidden, onToolResult, onTurnStart, onTurnEnd }: Props) {
       });
       onToolResult(event.name, event.ok, event.data);
     }
+    if (event.type === "cards") patchReply((m) => ({ ...m, cards: event.dishes }));
     if (event.type === "error") patchReply((m) => ({ ...m, error: event.message }));
   }
 
@@ -195,6 +217,7 @@ export function Chat({ hidden, onToolResult, onTurnStart, onTurnEnd }: Props) {
             {m.steps.length > 0 && <Steps steps={m.steps} />}
             {/* Model output is never rendered as HTML. Markdown builds plain React elements. */}
             {m.text && <div className="bubble">{m.role === "user" ? m.text : <Markdown text={m.text} />}</div>}
+            {m.cards && <DishCards dishes={m.cards} shop={shop} />}
             {m.error && <p className="alert" role="alert">{m.error}</p>}
             {busy && i === messages.length - 1 && !m.text && !m.error && (
               <div className="typing" role="status" aria-label="Genie is typing"><span /><span /><span /></div>
@@ -204,7 +227,7 @@ export function Chat({ hidden, onToolResult, onTurnStart, onTurnEnd }: Props) {
         <div ref={end} />
       </div>
       <form className="composer" onSubmit={submit}>
-        <label htmlFor="message">Message</label>
+        <label htmlFor="message" className="sr-only">Message</label>
         <input id="message" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={1000} placeholder="e.g. paneer under ₹300" autoComplete="off" />
         <button className="primary" disabled={busy || !draft.trim()}>Send</button>
       </form>

@@ -131,3 +131,18 @@ Previous run: 21/24.
 
 - **Fix:** diet and allergy words in `cuisine` tighten the constraints; a partial cuisine name matches all that contain it; an unknown one lists the valid cuisines; claims that food is safe or free of an allergen need a filtered tool result; the reply language is set by code and a Hinglish draft for an English message is rejected.
 - **Before / after:** eval 3 of 3 failed / replay tests with the saved arguments and reply pass. Eval not re-run.
+
+## Live chat bugs: actions and order questions left to the model (27 Dec)
+| Symptom | Cause | Fix |
+|---|---|---|
+| "give me my latest orders" replied there were none; one was out for delivery. | The model answered without a tool call. | Code answers order questions from `track_order` or the orders service. |
+| "give my past orders" searched, added a dish and previewed it. | The model chose the tools. | Same fix; retries may change the cart only if the message asks for it. |
+| "yes add" after an offer replied "Added"; the cart was empty. | No `add_to_cart` call, and the claim was not checked. | Offered dish ids are saved and code adds them; action claims need a matching tool call. |
+| "place order" with an empty cart showed raw JSON. | Model text passed through. | Code handles "place order"; raw JSON is blocked; errors are shown as plain sentences. |
+
+- **Before / after:** live FAIL / fake-model tests. Not verified live or by eval.
+
+## Live chat: "give some spicy also" returned a cart summary and unrelated cards (27 Dec)
+- **Cause:** the model chose the action, and the UI built cards from any search or menu result.
+- **Fix:** code handles "also/too/aur" food requests; the message's filters are forced on searches; the server chooses the cards; allergies are labelled as checked.
+- **Before / after:** live FAIL / fake-model tests pass. Not verified live or by eval.

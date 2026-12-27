@@ -1,5 +1,6 @@
 import { getPool } from "../db/client";
 import { hashIp, hitRateLimit } from "./rateLimit";
+import type { Offered } from "../agent/dishes";
 import type { Facts } from "../agent/grounding";
 import { fail, type Result } from "./types";
 
@@ -27,10 +28,10 @@ export async function openConversation(userId: string, id?: unknown): Promise<Re
   return fail("INVALID_INPUT", "There is no such conversation. Leave conversation_id out to start a new one.", { reason: "CONVERSATION_NOT_FOUND" });
 }
 
-export async function addMessage(userId: string, conversationId: string, role: "user" | "assistant", content: string, seen: string[] = [], facts?: Facts): Promise<void> {
+export async function addMessage(userId: string, conversationId: string, role: "user" | "assistant", content: string, seen: string[] = [], facts?: Facts, offer: Offered[] = []): Promise<void> {
   await getPool().query(
     "insert into messages(conversation_id, user_id, role, content, parts) values ($1,$2,$3,$4,$5::jsonb)",
-    [conversationId, userId, role, content, seen.length || facts ? JSON.stringify({ seen: seen.length ? seen : undefined, facts }) : null],
+    [conversationId, userId, role, content, seen.length || facts || offer.length ? JSON.stringify({ seen: seen.length ? seen : undefined, facts, offer: offer.length ? offer : undefined }) : null],
   );
 }
 
@@ -42,11 +43,13 @@ export async function loadHistory(userId: string, conversationId: string) {
   );
   const seen: string[] = rows.find((r) => r.parts?.seen)?.parts.seen ?? [];
   const facts: Facts[] = rows.flatMap((r) => (r.parts?.facts ? [r.parts.facts] : []));
+  // An offer is open only while it was made by the last reply.
+  const offer: Offered[] = rows.find((r) => r.role === "assistant")?.parts?.offer ?? [];
   const messages = rows
     .reverse()
     .filter((r) => r.content !== "")
     .map((r) => ({ role: r.role as "user" | "assistant", content: r.content as string }));
-  return { messages, seen, facts };
+  return { messages, seen, facts, offer };
 }
 
 export async function loadGate(userId: string, conversationId: string): Promise<GateRecord> {

@@ -4,6 +4,7 @@ import { catalog, newUser, safeDish } from "./fixtures";
 import { getPool } from "../../src/db/client";
 import { addToCart, viewCart, clearCart } from "../../src/services/cart";
 import { updateProfile } from "../../src/services/profile";
+import { placeOrder, previewOrder } from "../../src/services/orders";
 
 beforeAll(useTestDatabase);
 afterAll(closeTestDatabase);
@@ -257,5 +258,30 @@ describe("cart mutations supersede open confirmations", () => {
     must(await addToCart(u.userId, { dish_id: d.id }, NOW));
     const { rows } = await getPool().query("select status from confirmations where user_id=$1", [u.userId]);
     expect(rows.map((r) => r.status)).toEqual(["SUPERSEDED"]);
+  });
+});
+
+describe("a cart like a delivery app", () => {
+  const first = safeDish(vegPeanut);
+  const second = safeDish(vegPeanut, (d) => d.restaurant_id === first.restaurant_id && d.id !== first.id);
+  const lines = async (userId: string) => must(await viewCart(userId, NOW)).lines.map((l) => [l.dish_id, l.qty]);
+
+  it("keeps two dishes as two lines, raises a repeat, and removes on decrease to 0", async () => {
+    const u = await newUser(vegPeanut);
+    must(await addToCart(u.userId, { dish_id: first.id }, NOW));
+    must(await addToCart(u.userId, { dish_id: second.id }, NOW));
+    must(await addToCart(u.userId, { dish_id: first.id }, NOW));
+    expect(await lines(u.userId)).toEqual(expect.arrayContaining([[first.id, 2], [second.id, 1]]));
+    must(await addToCart(u.userId, { dish_id: first.id, mode: "set", quantity: 1 }, NOW));
+    must(await addToCart(u.userId, { dish_id: first.id, mode: "set", quantity: 0 }, NOW));
+    expect(await lines(u.userId)).toEqual([[second.id, 1]]);
+  });
+
+  it("blocks the old confirmation after a change", async () => {
+    const u = await newUser(vegPeanut);
+    must(await addToCart(u.userId, { dish_id: first.id }, NOW));
+    const preview = must(await previewOrder(u.userId, {}, NOW));
+    must(await addToCart(u.userId, { dish_id: first.id, mode: "set", quantity: 2 }, NOW));
+    expect(code(await placeOrder(u.userId, { confirmation_id: preview.confirmation_id }, NOW))).toBe("CONFIRMATION_CART_CHANGED");
   });
 });
