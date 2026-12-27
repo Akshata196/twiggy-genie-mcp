@@ -4,7 +4,7 @@ Real failures only: symptom, root cause, fix, before/after numbers. No entries y
 
 ## Phase 1
 No agent evals yet. Test-writing mistakes caught while running (not product failures):
-- I assumed a dish priced exactly ₹200 existed for the "exactly ₹2,000" test. Data check: the only price that divides 2,000 with quantity ≤ 20 is ₹100. Test changed to ₹100 × 20; I also assumed dishes priced ₹101-103 existed (there are none), so the "over 2,000" case uses any dish above ₹100 × 20.
+- The "exactly ₹2,000" test assumed a dish priced exactly ₹200. The only price that divides 2,000 with quantity ≤ 20 is ₹100, so the test uses ₹100 × 20. No dish is priced ₹101-103, so the "over 2,000" case uses any dish above ₹100 × 20.
 
 ## Phase 2
 No agent evals yet. Real failures found by running the Phase 2 tests against the Neon test branch:
@@ -18,27 +18,27 @@ No agent evals yet. Real failures found by running the Phase 2 tests against the
 ### 2. `ENOTFOUND ep-....neon.tech` (environment, not code)
 - **Symptom:** after fix 1, `getaddrinfo ENOTFOUND` for both the test and the production host.
 - **Cause:** this machine's default DNS server answers "Query refused" for Neon endpoint names; `nslookup ... 8.8.8.8` resolves them. `console.neon.tech` resolves normally.
-- **Handling:** no repo change. I ran with a scratchpad preload that resolves `*.neon.tech` through Google DNS. You can change your DNS instead.
+- **Handling:** no repo change. Tests ran with a temporary preload that resolves `*.neon.tech` through Google DNS. Changing the machine DNS also works.
 
-### 3. Four wrong test premises (my tests were wrong, the code was right; fixed in the tests, assertions not weakened)
-- *Diet test:* I added a non-Jain dish, then tightened to `jain`. The code correctly refused (tightening cannot leave an unsafe dish in the cart). The test now starts with a Jain-safe dish.
+### 3. Four wrong test premises (the tests were wrong, the code was right; fixed in the tests, assertions not weakened)
+- *Diet test:* The test added a non-Jain dish, then tightened to `jain`. The code correctly refused (tightening cannot leave an unsafe dish in the cart). The test now starts with a Jain-safe dish.
 - *REST end-to-end:* 2 of a ₹300 dish is over the ₹500 profile budget, so the second confirmation correctly appeared (409). The test now orders 1.
 - *REST closed restaurant:* the first R013 dish also contains peanut, so `ALLERGEN_CONFLICT` was reported before `RESTAURANT_CLOSED`. The test and `check:flow` now use an R013 dish that is safe for the user.
 - *Planted confirmation id:* a fixed id collided with the row left by the previous run (`duplicate key`). The id now includes the user id.
 - Before / after: 3 failed of 470, then 1 failed of 470, then 470 of 470 twice in a row.
 
 ## Phase 3
-No agent evals yet. Real failures found while running the MCP tests (all were in my tests, not the product):
-- **Shellfish sweep, 0 dishes:** I picked Bengaluru for every allergen, but Bengaluru has no shellfish dishes (PLAN 1.2 #13 says Prawn Curry is missing there). The test now uses the first city that has dishes with that allergen. Before: 1 failed; after: passes.
-- **Track history order:** I backdated `placed_at` but not the stored `PLACED` event, so the event timestamps were out of order and the history list was shuffled. The helper now moves both, as real elapsed time would.
+No agent evals yet. Real failures found while running the MCP tests (all were in the tests, not the product):
+- **Shellfish sweep, 0 dishes:** The test used Bengaluru for every allergen, but Bengaluru has no shellfish dishes (PLAN 1.2 #13 says Prawn Curry is missing there). The test now uses the first city that has dishes with that allergen. Before: 1 failed; after: passes.
+- **Track history order:** The test backdated `placed_at` but not the stored `PLACED` event, so the event timestamps were out of order and the history list was shuffled. The helper now moves both, as real elapsed time would.
 - **Timeout:** the intent-5 test makes about 12 calls in a row to Neon and took over 30 s on this link. Per-test timeout raised to 120 s. No logic change.
-- **Environment (not code):** `ENOTFOUND` on the Neon host and "Connection terminated unexpectedly" in the first runs, 105 of 470 database tests failing at baseline. Fixed by resolving `*.neon.tech` through Google DNS in a scratchpad preload. Before: 365 passed / 105 failed (baseline); after: see the hand-off.
+- **Environment (not code):** `ENOTFOUND` on the Neon host and "Connection terminated unexpectedly" in the first runs, 105 of 470 database tests failing at baseline. Fixed by resolving `*.neon.tech` through Google DNS in a temporary preload. Before: 365 passed / 105 failed (baseline); after: not recorded.
 
 ### Credential in test output (code bug, fixed)
 - **Symptom:** a failing database run printed `Serialized Error: { client: { ... password: '...' } }`.
 - **Cause:** no `error` listener on the pg pool, so a dropped connection was thrown uncaught with the client object attached.
 - **Fix:** listeners plus `scrubError`/`redactSecrets` (DECISIONS, Phase 3). Reproduced first with a fake password: the pool event threw uncaught; after the fix it logs one redacted line and does not throw.
-- **Before / after:** reproduction "pool error threw uncaught" then 6 new redaction tests passing. One test assumption relaxed: I had asserted the refused-connection rejection is an `Error`; the driver gives an ErrorEvent-like object, so the test now only checks it is not null and carries no password (the security assertion is unchanged).
+- **Before / after:** reproduction "pool error threw uncaught" then 6 new redaction tests passing. One test assumption relaxed: the test had asserted the refused-connection rejection is an `Error`; the driver gives an ErrorEvent-like object, so the test now only checks it is not null and carries no password (the security assertion is unchanged).
 
 ## Phase 5 (first real run, unique scenarios, stopped early)
 
@@ -101,3 +101,9 @@ The fixes below are not yet verified: tests and eval not run.
 - **Cause:** `dish_query: "dessert"` matches dish names only, and no dish name contains it.
 - **Fix:** in the search service, a cuisine word that no dish name uses becomes a cuisine filter ("dessert" and "Desserts" both match).
 - **Before / after:** eval FAIL / not run.
+
+## Live bug: invented order (26 Dec)
+- **Symptom:** after an old Kadai Paneer preview, "dessert", "ok", "yes" got an invented restaurant, dish, preview and "Order confirmed, ID OR-544256", with no matching tool results.
+- **Cause:** history replayed only role and text, not tool calls or results, so the model learned to write previews and confirmations without tools; its text was streamed unchecked.
+- **Fix:** a yes to a preview that is no longer valid is answered by code with the real cart; any other yes goes to the model without `place_order`; previews are written by code; model text is held and checked against saved tool facts (one retry, then a fallback); a new food request must search.
+- **Before / after:** live FAIL / fake-model tests pass. Not verified live or by eval.

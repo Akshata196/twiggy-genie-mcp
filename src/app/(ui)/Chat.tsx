@@ -34,10 +34,11 @@ function summary(step: Step): string {
 interface Props {
   hidden: boolean;
   onToolResult: (name: string, ok: boolean, data: any) => void;
-  onTurnEnd: () => void;
+  onTurnStart: () => void;
+  onTurnEnd: (failed: boolean) => void;
 }
 
-export function Chat({ hidden, onToolResult, onTurnEnd }: Props) {
+export function Chat({ hidden, onToolResult, onTurnStart, onTurnEnd }: Props) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -70,6 +71,8 @@ export function Chat({ hidden, onToolResult, onTurnEnd }: Props) {
   async function send(text: string) {
     if (!text.trim() || busy) return;
     setBusy(true);
+    onTurnStart();
+    let failed = true; // until the server says "done"
     setDraft("");
     setMessages((all) => [...all, { role: "user", text, steps: [] }, { role: "assistant", text: "", steps: [] }]);
     try {
@@ -93,7 +96,10 @@ export function Chat({ hidden, onToolResult, onTurnEnd }: Props) {
           const chunks = buffer.split("\n\n");
           buffer = chunks.pop()!;
           for (const chunk of chunks) {
-            if (chunk.startsWith("data: ")) handle(JSON.parse(chunk.slice(6)));
+            if (!chunk.startsWith("data: ")) continue;
+            const event: GenieEvent = JSON.parse(chunk.slice(6));
+            if (event.type === "done") failed = false;
+            handle(event);
           }
         }
       }
@@ -101,7 +107,7 @@ export function Chat({ hidden, onToolResult, onTurnEnd }: Props) {
       patchReply((m) => ({ ...m, error: "The connection dropped. Check the cart before trying again." }));
     }
     setBusy(false);
-    onTurnEnd();
+    onTurnEnd(failed);
   }
 
   function submit(e: FormEvent) {

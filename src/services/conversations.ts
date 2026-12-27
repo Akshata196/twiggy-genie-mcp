@@ -1,5 +1,6 @@
 import { getPool } from "../db/client";
 import { hashIp, hitRateLimit } from "./rateLimit";
+import type { Facts } from "../agent/grounding";
 import { fail, type Result } from "./types";
 
 // Chat storage (PLAN 2.3). Every query is scoped by user_id.
@@ -26,25 +27,26 @@ export async function openConversation(userId: string, id?: unknown): Promise<Re
   return fail("INVALID_INPUT", "There is no such conversation. Leave conversation_id out to start a new one.", { reason: "CONVERSATION_NOT_FOUND" });
 }
 
-export async function addMessage(userId: string, conversationId: string, role: "user" | "assistant", content: string, seen: string[] = []): Promise<void> {
+export async function addMessage(userId: string, conversationId: string, role: "user" | "assistant", content: string, seen: string[] = [], facts?: Facts): Promise<void> {
   await getPool().query(
     "insert into messages(conversation_id, user_id, role, content, parts) values ($1,$2,$3,$4,$5::jsonb)",
-    [conversationId, userId, role, content, seen.length ? JSON.stringify({ seen }) : null],
+    [conversationId, userId, role, content, seen.length || facts ? JSON.stringify({ seen: seen.length ? seen : undefined, facts }) : null],
   );
 }
 
-/** The last messages, oldest first, plus the dishes the latest tool searches showed. */
+/** The last messages, oldest first, plus the dishes the latest tool searches showed and the facts of every tool result. */
 export async function loadHistory(userId: string, conversationId: string) {
   const { rows } = await getPool().query(
     "select role, content, parts from messages where conversation_id=$1 and user_id=$2 order by created_at desc limit $3",
     [conversationId, userId, HISTORY_LIMIT],
   );
   const seen: string[] = rows.find((r) => r.parts?.seen)?.parts.seen ?? [];
+  const facts: Facts[] = rows.flatMap((r) => (r.parts?.facts ? [r.parts.facts] : []));
   const messages = rows
     .reverse()
     .filter((r) => r.content !== "")
     .map((r) => ({ role: r.role as "user" | "assistant", content: r.content as string }));
-  return { messages, seen };
+  return { messages, seen, facts };
 }
 
 export async function loadGate(userId: string, conversationId: string): Promise<GateRecord> {

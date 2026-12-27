@@ -38,3 +38,22 @@ export function secondText(total: number, reasons: string[], hi: boolean): strin
 export function failedText(error: any, hi: boolean): string {
   return `${hi ? "Order place nahi hua" : "I could not place or preview the order"}: ${error?.message ?? (hi ? "kuch gadbad hui" : "something went wrong")}`;
 }
+
+/** True for a reply from this file that asked the user to say yes: a preview or a second confirmation. */
+export const asksToConfirm = (reply: string) => /reply "yes"|"yes" reply/i.test(reply);
+
+/** For a yes to a preview that is no longer valid. `cart` is the real view_cart result, or null if that failed. */
+export function nothingReadyText(cart: any, hi: boolean): string {
+  const head = hi ? "Abhi order karne ke liye kuch ready nahi hai." : "There is nothing ready to order yet.";
+  if (!cart) return head;
+  if (cart.empty) return `${head}\n${hi ? "Aapka cart khali hai." : "Your cart is empty."}`;
+  const where = cart.restaurant ? ` (${cart.restaurant.name})` : "";
+  const ask = hi ? 'Naya preview chahiye to "preview my order" likhein.' : 'Say "preview my order" to get a new preview.';
+  return `${head}\n${hi ? "Aapka cart" : "Your cart"}${where}:\n${items(cart.lines)}\nTotal: ₹${cart.total}\n${ask}`;
+}
+
+/** Sent instead of model text that failed the grounding check twice. */
+export const fallbackText = (hi: boolean) =>
+  hi
+    ? "Mere jawab mein gadbad thi, isliye nahi dikha raha. Kuch order nahi hua. Please dobara puchein."
+    : "My answer did not match the real menu data, so I am not showing it. Nothing was ordered. Please ask again.";

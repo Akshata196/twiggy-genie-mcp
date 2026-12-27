@@ -56,6 +56,9 @@ export function summarize(intents: Intent[], runs: Run[]) {
     violations: rows.reduce((n, r) => n + r.violations.length, 0),
     refusals: rows.filter((r) => r.unnecessaryRefusal).length,
     refusalEligible: rows.filter((r) => r.refusalEligible).length,
+    // Model drafts blocked by the grounding check. Runs saved before the check have no count.
+    ungrounded: rows.flatMap((r) => r.run.turns).reduce((n, t) => n + (t.ungrounded ?? 0), 0),
+    ungroundedMeasured: rows.filter((r) => r.run.turns.every((t) => t.ungrounded !== undefined)).length,
     avgToolCalls: rows.length ? rows.reduce((n, r) => n + r.run.calls.length, 0) / rows.length : 0,
     p50: percentile(rows.map((r) => r.ms), 50),
     p95: percentile(rows.map((r) => r.ms), 95),
@@ -83,6 +86,7 @@ export function markdown(s: ReturnType<typeof summarize>): string {
       ["Success, feasible rows", kindLine("feasible")],
       ["Success, infeasible-in-data rows", kindLine("infeasible-in-data")],
       ["Constraint violations", s.violations],
+      ["Ungrounded replies (blocked before sending)", s.ungroundedMeasured ? `${s.ungrounded} in ${s.ungroundedMeasured} intents` : "not measured"],
       ["Unnecessary refusals", ratio(s.refusals, s.refusalEligible)],
       ["Avg tool calls", s.avgToolCalls.toFixed(1)],
       ["Latency p50 / p95 per intent (throttle waits removed)", `${secs(s.p50)} / ${secs(s.p95)}`],

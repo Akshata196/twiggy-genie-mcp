@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { CartView } from "../../services/cart";
 import type { OrderView } from "../../services/orders";
 import type { Profile } from "../../services/profile";
@@ -38,13 +38,27 @@ function Home({ profile, setProfile }: { profile: Profile; setProfile: (p: Profi
     else if (res.status === 401) setProfile(null);
   }, [setProfile]);
 
+  const refreshOrder = useCallback(async () => {
+    const res = await api("/api/orders");
+    if (res.ok) setOrder(res.data.orders[0] ?? null);
+  }, []);
+
   useEffect(() => {
     refreshCart();
-    api("/api/orders").then((res) => { if (res.ok) setOrder(res.data.orders[0] ?? null); });
-  }, [refreshCart]);
+    refreshOrder();
+  }, [refreshCart, refreshOrder]);
+
+  // The server forgets the old preview on every finished turn, so the panel does too.
+  const previewThisTurn = useRef(false);
+  function onTurnEnd(failed: boolean) {
+    if (!failed && !previewThisTurn.current) setPreview(null);
+    refreshCart();
+    refreshOrder();
+  }
 
   /** Keeps the panel in step with what Genie's tools just did. */
   function onToolResult(name: string, ok: boolean, data: any) {
+    if ((name === "preview_order" && ok) || data?.error?.code === "SECOND_CONFIRMATION_REQUIRED") previewThisTurn.current = true;
     if (name === "preview_order" && ok) setPreview(data);
     if (name === "add_to_cart" && ok) setPreview(null);
     if (name === "place_order") {
@@ -90,7 +104,7 @@ function Home({ profile, setProfile }: { profile: Profile; setProfile: (p: Profi
       {/* Chat and cart stay mounted so a tab switch loses nothing. On wide screens both are visible. */}
       <div className={`columns show-${tab}`}>
         <div className="main">
-          <Chat hidden={tab === "profile"} onToolResult={onToolResult} onTurnEnd={refreshCart} />
+          <Chat hidden={tab === "profile"} onToolResult={onToolResult} onTurnStart={() => { previewThisTurn.current = false; }} onTurnEnd={onTurnEnd} />
           {tab === "profile" && <ProfileForm profile={profile} onSaved={(p) => { setProfile(p); setPreview(null); refreshCart(); }} />}
         </div>
         <aside>
