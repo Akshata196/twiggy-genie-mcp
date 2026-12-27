@@ -6,6 +6,7 @@ import type { GenieEvent } from "../../agent/genie";
 import { AddControl } from "./AddControl";
 import { Markdown } from "./Markdown";
 import type { Shop } from "./shop";
+import { useVoice, type VoiceLang } from "./voice";
 
 interface Step {
   name: string;
@@ -126,6 +127,7 @@ export function Chat({ hidden, onToolResult, onTurnStart, onTurnEnd, shop }: Pro
   const [busy, setBusy] = useState(false);
   const conversationId = useRef<string | undefined>(undefined);
   const end = useRef<HTMLDivElement>(null);
+  const voice = useVoice((heard) => setDraft((d) => (d ? `${d} ${heard}` : heard).slice(0, 1000)));
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });
@@ -153,6 +155,8 @@ export function Chat({ hidden, onToolResult, onTurnStart, onTurnEnd, shop }: Pro
 
   async function send(text: string) {
     if (!text.trim() || busy) return;
+    voice.quiet();
+    let reply = "";
     setBusy(true);
     onTurnStart();
     let failed = true; // until the server says "done"
@@ -182,6 +186,7 @@ export function Chat({ hidden, onToolResult, onTurnStart, onTurnEnd, shop }: Pro
             if (!chunk.startsWith("data: ")) continue;
             const event: GenieEvent = JSON.parse(chunk.slice(6));
             if (event.type === "done") failed = false;
+            if (event.type === "text") reply += event.delta;
             handle(event);
           }
         }
@@ -189,6 +194,7 @@ export function Chat({ hidden, onToolResult, onTurnStart, onTurnEnd, shop }: Pro
     } catch {
       patchReply((m) => ({ ...m, error: "The connection dropped. Check your cart and latest order before trying again." }));
     }
+    voice.speak(reply);
     setBusy(false);
     onTurnEnd(failed);
   }
@@ -226,9 +232,28 @@ export function Chat({ hidden, onToolResult, onTurnStart, onTurnEnd, shop }: Pro
         ))}
         <div ref={end} />
       </div>
+      {voice.error && <p className="alert" role="alert">{voice.error}</p>}
+      {(voice.canListen || voice.canSpeak) && (
+        <div className="voice-bar">
+          <select aria-label="Voice language" value={voice.lang} onChange={(e) => voice.setLang(e.target.value as VoiceLang)}>
+            <option value="en-IN">English (India)</option>
+            <option value="hi-IN">Hindi</option>
+          </select>
+          {voice.canSpeak && (
+            <label>
+              <input type="checkbox" checked={voice.readAloud} onChange={(e) => voice.toggleReadAloud(e.target.checked)} /> Read replies aloud
+            </label>
+          )}
+        </div>
+      )}
       <form className="composer" onSubmit={submit}>
         <label htmlFor="message" className="sr-only">Message</label>
         <input id="message" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={1000} placeholder="e.g. paneer under ₹300" autoComplete="off" />
+        {voice.canListen && (
+          <button type="button" onClick={voice.toggleMic} aria-pressed={voice.listening} aria-label={voice.listening ? "Stop listening" : "Speak your message"}>
+            {voice.listening ? "⏹" : "🎤"}
+          </button>
+        )}
         <button className="primary" disabled={busy || !draft.trim()}>Send</button>
       </form>
     </section>

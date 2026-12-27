@@ -94,7 +94,7 @@ GEMINI_API_KEY=
 | G2: "your usual" preference memory | ❌ | |
 | G3: live order tracking | ❌ | No pushed status; the cart panel polls every 10 seconds. SSE is used only for the chat stream |
 | Bonus: basic Hinglish | ✅ | Covered by tests; not measured by the eval |
-| Bonus: voice | ❌ | |
+| Bonus: voice (speech in and out) | ⚠️ | Built. Uses the browser's speech features. Tested in Chrome; the mic is hidden where unsupported. |
 | Bonus: time-of-day suggestions | ❌ | |
 | Bonus: group orders | ❌ | |
 
